@@ -13,6 +13,7 @@ import {
   getAttendance,
   applyLeave,
   getMyLeaves,
+  updateMyLeave,
   getAllAttendance,
   getAllLeaves,
   updateLeaveStatus,
@@ -31,7 +32,9 @@ import {
   getEmployeesForVerification,
   verifyDocument,
   unverifyDocument,
-  getPresenceReport
+  getPresenceReport,
+  getDailyWorkLogsAdmin,
+  getUserFullView,
 } from "../controllers/adminController.js";
 import {
   addCandidate,
@@ -40,6 +43,13 @@ import {
   sendCandidateEmail,
   parseResume
 } from "../controllers/hiringCandidateController.js";
+import {
+  getManagedUsers,
+  getReportingAuthorities,
+  createManagedUser,
+  updateManagedUser,
+  deleteManagedUser,
+} from "../controllers/employeeManagementController.js";
 import {
   getTodayCelebrations,
   getHolidaysForEmployee
@@ -72,12 +82,14 @@ router.get("/celebrations/today", getTodayCelebrations);
 // Self Leave
 router.post("/leave/apply", applyLeave);
 router.get("/leave/my", getMyLeaves);
+router.patch("/leave/:id", updateMyLeave);
 
 // Management
 router.get("/manage/attendance", getAllAttendance);
 router.get("/manage/presence-report", getPresenceReport);
 router.get("/manage/leaves", getAllLeaves);
 router.put("/manage/leave/:id/status", updateLeaveStatus);
+router.get("/work-logs", getDailyWorkLogsAdmin);
 
 // Profile Verification
 router.get("/verification/employees", getEmployeesForVerification);
@@ -98,6 +110,12 @@ router.get("/salary/slip/:id", previewSalarySlip);
 router.get("/employees", getAllEmployeesAdmin);
 router.get("/leaders", getAllLeadersAdmin);
 router.get("/hrs", getAllHRsAdmin);
+router.get("/management/users", getManagedUsers);
+router.get("/management/reporting-authorities", getReportingAuthorities);
+router.post("/management/users", createManagedUser);
+router.put("/management/users/:id", updateManagedUser);
+router.delete("/management/users/:id", deleteManagedUser);
+router.get("/users/:id/view", getUserFullView);
 
 // Hiring Pipeline
 router.post("/hiring/candidates", uploadSingleFile, uploadToImageKit, addCandidate);

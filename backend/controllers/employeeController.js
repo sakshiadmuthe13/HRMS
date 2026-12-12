@@ -3,12 +3,13 @@ import Attendance from "../models/Attendance.js";
 import Team from "../models/Team.js";
 import Project from "../models/Project.js";
 import Task from "../models/Task.js";
-import Leave from "../models/Leave.js";
+import Leave, { LEAVE_TYPES } from "../models/Leave.js";
 import User from "../models/User.js";
 import DailyWorkLog from "../models/DailyWorkLog.js";
 import { sendMail } from "../config/nodemailer.js";
 import Holiday from "../models/Holiday.js";
 import { createNotification } from "./notificationController.js";
+import { notifyProfileDocumentUpload } from "../utils/profileDocumentNotifications.js";
 
 // ---------------- Celebrations ------------------
 // Helpers to compute today's IST date parts and query users
@@ -704,12 +705,16 @@ export const updateTaskStatus = async (req, res) => {
 export const applyLeave = async (req, res) => {
   try {
     const { reason, fromDate, toDate, halfDay, halfDayType } = req.body;
+    const leaveType = req.body.leaveType || "Other";
     const userId = req.user._id;
 
     if (!reason || !fromDate || !toDate) {
       return res
         .status(400)
         .json({ message: "reason, fromDate and toDate are required" });
+    }
+    if (!LEAVE_TYPES.includes(leaveType)) {
+      return res.status(400).json({ message: "Invalid leave type" });
     }
 
     const from = new Date(fromDate);
@@ -732,6 +737,7 @@ export const applyLeave = async (req, res) => {
 
     const leave = await Leave.create({
       user: userId,
+      leaveType,
       reason,
       fromDate: from,
       toDate: to,
@@ -748,7 +754,7 @@ export const applyLeave = async (req, res) => {
     });
 
     // Send email notification to all admins
-    const admins = await User.find({ role: "admin" });
+    const admins = await User.find({ role: { $in: ["admin", "manager"] } });
     const htmlContent = `
     <!DOCTYPE html>
 <html lang="en">
@@ -912,7 +918,7 @@ export const updateMyLeave = async (req, res) => {
   try {
     const userId = req.user._id;
     const { id } = req.params;
-    const { reason, fromDate, toDate } = req.body;
+    const { reason, fromDate, toDate, leaveType } = req.body;
 
     const leave = await Leave.findById(id);
     if (!leave) return res.status(404).json({ message: "Leave not found" });
@@ -930,6 +936,12 @@ export const updateMyLeave = async (req, res) => {
     }
 
     if (reason) leave.reason = reason;
+    if (leaveType !== undefined) {
+      if (!LEAVE_TYPES.includes(leaveType)) {
+        return res.status(400).json({ message: "Invalid leave type" });
+      }
+      leave.leaveType = leaveType;
+    }
     if (fromDate) leave.fromDate = new Date(fromDate);
     if (toDate) leave.toDate = new Date(toDate);
 
@@ -1156,7 +1168,8 @@ export const updateMyProfile = async (req, res) => {
 
     // If any document was updated, send email to admins
     if (req.uploadedUrls && Object.keys(req.uploadedUrls).length > 0) {
-      const admins = await User.find({ role: "admin" });
+      await notifyProfileDocumentUpload(user, req.uploadedUrls);
+      const admins = await User.find({ role: { $in: ["admin", "manager"] } });
       const updatedDocs = Object.keys(req.uploadedUrls).join(", ");
       const htmlContent = `
         <!DOCTYPE html>

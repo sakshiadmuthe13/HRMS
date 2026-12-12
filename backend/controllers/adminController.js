@@ -11,7 +11,13 @@ import DailyWorkLog from "../models/DailyWorkLog.js";
 import mongoose from "mongoose";
 import { createNotification } from "./notificationController.js";
 import { generateAndSendSalarySlip, generateSalarySlipBuffer } from "../utils/salarySlipGenerator.js";
+import { calculateSalaryAttendance } from "../utils/salaryAttendanceCalculator.js";
 import { startOfDay, endOfDay } from "date-fns";
+
+const getManagerVisibleUserIds = async (req) =>
+  req.user?.role === "manager"
+    ? User.find({ role: { $ne: "admin" } }).distinct("_id")
+    : null;
 
 // Helper: IST start/end of the given day
 const getIndiaDayRange = (date = new Date()) => {
@@ -46,6 +52,12 @@ const cleanOptionalString = (value) => {
   return cleaned || undefined;
 };
 
+const withoutPassword = (user) => {
+  const safeUser = user.toObject();
+  delete safeUser.password;
+  return safeUser;
+};
+
 const parseOptionalNumber = (value, fieldName) => {
   if (value === undefined || value === null || value === "") return undefined;
   const parsed = Number(value);
@@ -61,7 +73,7 @@ import Task from "../models/Task.js";
 // Get all employees
 export const getAllEmployeesAdmin = async (req, res) => {
   try {
-    const employees = await User.find({ role: "employee" });
+    const employees = await User.find({ role: "employee" }).select("-password");
     res.json(employees);
   } catch (err) {
     console.error(err);
@@ -142,7 +154,7 @@ export const createEmployeeAdmin = async (req, res) => {
       await employee.save();
     }
 
-    res.status(201).json(employee);
+    res.status(201).json(withoutPassword(employee));
   } catch (err) {
     console.error("Error creating employee:", err);
     if (err?.name === "ValidationError") {
@@ -202,7 +214,7 @@ export const updateEmployeeAdmin = async (req, res) => {
     if (!employee)
       return res.status(404).json({ message: "Employee not found" });
 
-    res.json(employee);
+    res.json(withoutPassword(employee));
   } catch (err) {
     console.error("Error updating employee:", err);
     if (err?.name === "ValidationError") {
@@ -236,7 +248,7 @@ export const deleteEmployeeAdmin = async (req, res) => {
 // Get all leaders
 export const getAllLeadersAdmin = async (req, res) => {
   try {
-    const leaders = await User.find({ role: "leader" });
+    const leaders = await User.find({ role: { $in: ["leader", "team_lead", "tech_lead"] } }).select("-password");
     res.json(leaders);
   } catch (err) {
     console.error(err);
@@ -283,7 +295,7 @@ export const createLeaderAdmin = async (req, res) => {
 
     const leader = await User.create(leaderData);
 
-    res.status(201).json(leader);
+    res.status(201).json(withoutPassword(leader));
   } catch (err) {
     console.error("Error creating leader:", err);
     res.status(500).json({
@@ -320,7 +332,7 @@ export const updateLeaderAdmin = async (req, res) => {
 
     const leader = await User.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
     if (!leader) return res.status(404).json({ message: "Leader not found" });
-    res.json(leader);
+    res.json(withoutPassword(leader));
   } catch (err) {
     console.error("Error updating leader:", err);
     res.status(500).json({
@@ -438,7 +450,7 @@ export const getUserLeaveInfo = async (req, res) => {
 // Get all admins
 export const getAllAdminsAdmin = async (req, res) => {
   try {
-    const admins = await User.find({ role: "admin" });
+    const admins = await User.find({ role: "admin" }).select("-password");
     res.json(admins);
   } catch (err) {
     console.error(err);
@@ -468,7 +480,7 @@ export const createAdminAdmin = async (req, res) => {
       role: "admin",
     });
 
-    res.status(201).json(admin);
+    res.status(201).json(withoutPassword(admin));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to create admin" });
@@ -488,7 +500,7 @@ export const updateAdminAdmin = async (req, res) => {
     const admin = await User.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
     if (!admin) return res.status(404).json({ message: "Admin not found" });
 
-    res.json(admin);
+    res.json(withoutPassword(admin));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to update admin" });
@@ -513,7 +525,7 @@ export const deleteAdminAdmin = async (req, res) => {
 // Get all HRs
 export const getAllHRsAdmin = async (req, res) => {
   try {
-    const hrs = await User.find({ role: "hr" });
+    const hrs = await User.find({ role: "hr" }).select("-password");
     res.json(hrs);
   } catch (err) {
     console.error(err);
@@ -547,7 +559,7 @@ export const createHRAdmin = async (req, res) => {
 
     const hr = await User.create(hrData);
 
-    res.status(201).json(hr);
+    res.status(201).json(withoutPassword(hr));
   } catch (err) {
     console.error("Error creating HR:", err);
     res.status(500).json({
@@ -575,7 +587,7 @@ export const updateHRAdmin = async (req, res) => {
     const hr = await User.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
     if (!hr) return res.status(404).json({ message: "HR not found" });
 
-    res.json(hr);
+    res.json(withoutPassword(hr));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to update HR" });
@@ -769,7 +781,8 @@ export const listHolidays = async (req, res) => {
     const startDate = start ? toDateOnly(start) : null;
     const endDate = end ? toDateOnly(end) : null;
 
-    const query = {};
+    const visibleUserIds = await getManagerVisibleUserIds(req);
+    const query = visibleUserIds ? { user: { $in: visibleUserIds } } : {};
     if (startDate && endDate) {
       query.date = { $gte: startDate, $lte: endDate };
     } else if (startDate) {
@@ -932,9 +945,33 @@ export const getAllTeams = async (req, res) => {
 export const createTeam = async (req, res) => {
   try {
     const { name, leader, members, projects } = req.body;
+    const isLeader = ["leader", "team_lead", "tech_lead"].includes(req.user?.role);
     const normalizedName = typeof name === "string" ? name.trim() : "";
     if (!normalizedName) {
       return res.status(400).json({ message: "Team name is required" });
+    }
+
+    let teamLeader = leader;
+    let teamMembers = members;
+    if (isLeader) {
+      if (!Array.isArray(members) || members.length === 0) {
+        return res.status(400).json({ message: "Select at least one employee" });
+      }
+      const memberIds = Array.from(new Set(members.map(String)));
+      if (memberIds.some((memberId) => !mongoose.Types.ObjectId.isValid(memberId))) {
+        return res.status(400).json({ message: "One or more employees are invalid" });
+      }
+
+      const eligibleEmployees = await User.find({
+        _id: { $in: memberIds },
+        role: "employee",
+      }).select("_id");
+      if (eligibleEmployees.length !== memberIds.length) {
+        return res.status(400).json({ message: "Only eligible employees can be assigned" });
+      }
+
+      teamLeader = req.user._id;
+      teamMembers = memberIds;
     }
 
     const escapedName = normalizedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -945,7 +982,12 @@ export const createTeam = async (req, res) => {
       return res.status(409).json({ message: "A team with this name already exists" });
     }
 
-    const newTeam = new Team({ name: normalizedName, leader, members, projects });
+    const newTeam = new Team({
+      name: normalizedName,
+      leader: teamLeader,
+      members: teamMembers,
+      projects,
+    });
     await newTeam.save();
     res.status(201).json(newTeam);
   } catch (err) {
@@ -960,9 +1002,31 @@ export const updateTeam = async (req, res) => {
   try {
     const { id } = req.params;
     const { name, leader, members, projects } = req.body;
+    const isLeader = ["leader", "team_lead", "tech_lead"].includes(req.user?.role);
     const normalizedName = typeof name === "string" ? name.trim() : "";
     if (!normalizedName) {
       return res.status(400).json({ message: "Team name is required" });
+    }
+
+    let teamMembers = members;
+    if (isLeader) {
+      if (!Array.isArray(members) || members.length === 0) {
+        return res.status(400).json({ message: "Select at least one employee" });
+      }
+
+      const memberIds = Array.from(new Set(members.map(String)));
+      if (memberIds.some((memberId) => !mongoose.Types.ObjectId.isValid(memberId))) {
+        return res.status(400).json({ message: "One or more employees are invalid" });
+      }
+
+      const eligibleEmployees = await User.find({
+        _id: { $in: memberIds },
+        role: "employee",
+      }).select("_id");
+      if (eligibleEmployees.length !== memberIds.length) {
+        return res.status(400).json({ message: "Only eligible employees can be assigned" });
+      }
+      teamMembers = memberIds;
     }
 
     const escapedName = normalizedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -974,11 +1038,17 @@ export const updateTeam = async (req, res) => {
       return res.status(409).json({ message: "A team with this name already exists" });
     }
 
-    const updatedTeam = await Team.findByIdAndUpdate(
-      id,
-      { name: normalizedName, leader, members, projects },
-      { new: true }
-    );
+    const updatedTeam = isLeader
+      ? await Team.findOneAndUpdate(
+          { _id: id, leader: req.user._id },
+          { name: normalizedName, members: teamMembers },
+          { new: true }
+        )
+      : await Team.findByIdAndUpdate(
+          id,
+          { name: normalizedName, leader, members: teamMembers, projects },
+          { new: true }
+        );
     if (!updatedTeam) {
       return res.status(404).json({ message: "Team not found" });
     }
@@ -994,7 +1064,9 @@ export const updateTeam = async (req, res) => {
 export const deleteTeam = async (req, res) => {
   try {
     const { id } = req.params;
-    const deletedTeam = await Team.findByIdAndDelete(id);
+    const deletedTeam = ["leader", "team_lead", "tech_lead"].includes(req.user?.role)
+      ? await Team.findOneAndDelete({ _id: id, leader: req.user._id })
+      : await Team.findByIdAndDelete(id);
     if (!deletedTeam) {
       return res.status(404).json({ message: "Team not found" });
     }
@@ -1054,6 +1126,13 @@ export const createProject = async (req, res) => {
       assignedTeams,
     });
 
+    if (Array.isArray(assignedTeams) && assignedTeams.length > 0) {
+      await Team.updateMany(
+        { _id: { $in: assignedTeams } },
+        { $addToSet: { projects: project._id } }
+      );
+    }
+
     res.status(201).json(project);
   } catch (err) {
     console.error("Error creating project:", err);
@@ -1072,7 +1151,7 @@ export const updateProject = async (req, res) => {
       return res.status(400).json({ message: "Project name is required" });
     }
 
-    const existingProject = await Project.findById(id).select("completion");
+    const existingProject = await Project.findById(id).select("completion assignedTeams");
     if (!existingProject) {
       return res.status(404).json({ message: "Project not found" });
     }
@@ -1085,6 +1164,26 @@ export const updateProject = async (req, res) => {
     }
 
     const project = await Project.findByIdAndUpdate(id, updates, { new: true });
+
+    if (Array.isArray(updates.assignedTeams)) {
+      const previousTeamIds = existingProject.assignedTeams.map((teamId) => teamId.toString());
+      const nextTeamIds = updates.assignedTeams.map((teamId) => teamId.toString());
+      const removedTeamIds = previousTeamIds.filter((teamId) => !nextTeamIds.includes(teamId));
+      const addedTeamIds = nextTeamIds.filter((teamId) => !previousTeamIds.includes(teamId));
+
+      if (removedTeamIds.length > 0) {
+        await Team.updateMany(
+          { _id: { $in: removedTeamIds } },
+          { $pull: { projects: project._id } }
+        );
+      }
+      if (addedTeamIds.length > 0) {
+        await Team.updateMany(
+          { _id: { $in: addedTeamIds } },
+          { $addToSet: { projects: project._id } }
+        );
+      }
+    }
 
     res.json(project);
   } catch (err) {
@@ -1102,11 +1201,17 @@ export const deleteProject = async (req, res) => {
       return res.status(400).json({ message: "Invalid project ID" });
     }
 
-    const project = await Project.findByIdAndDelete(id);
+    const project = await Project.findById(id);
 
     if (!project) {
       return res.status(404).json({ message: "Project not found" });
     }
+
+    await Team.updateMany(
+      { $or: [{ projects: project._id }, { _id: { $in: project.assignedTeams } }] },
+      { $pull: { projects: project._id } }
+    );
+    await Project.findByIdAndDelete(id);
 
     res.json({ message: "Project deleted successfully" });
   } catch (err) {
@@ -1119,7 +1224,8 @@ export const deleteProject = async (req, res) => {
 // GET all leaves (employee + leader)
 export const getAllLeaves = async (req, res) => {
   try {
-    const leaves = await Leave.find()
+    const visibleUserIds = await getManagerVisibleUserIds(req);
+    const leaves = await Leave.find(visibleUserIds ? { user: { $in: visibleUserIds } } : {})
       .populate("user", "name role")
       .sort({ appliedAt: -1 });
     res.status(200).json(leaves);
@@ -1134,21 +1240,29 @@ export const getAllLeaves = async (req, res) => {
 // PATCH /admin/leave/:id/approve
 export const approveLeave = async (req, res) => {
   try {
+    const { remarks = "" } = req.body || {};
+    if (typeof remarks !== "string" || remarks.length > 1000) {
+      return res.status(400).json({ message: "Remarks must be 1000 characters or fewer" });
+    }
     const leave = await Leave.findById(req.params.id).populate({
       path: "user",
-      select: "name email reportingManager",
+      select: "name email role reportingManager",
       populate: {
         path: "reportingManager",
         select: "name email"
       }
     });
     if (!leave) return res.status(404).json({ message: "Leave not found" });
+    if (req.user?.role === "manager" && leave.user?.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot manage Admin leave requests" });
+    }
     if (leave.status !== "Pending")
       return res
         .status(400)
         .json({ message: "Only pending leaves can be approved" });
 
     leave.status = "Approved";
+    leave.approvalRemarks = typeof remarks === "string" ? remarks.trim() : "";
     await leave.save();
 
     // Notifications are secondary to the approval decision. A notification
@@ -1318,21 +1432,29 @@ export const approveLeave = async (req, res) => {
 // PATCH /admin/leave/:id/reject
 export const rejectLeave = async (req, res) => {
   try {
+    const { remarks = "" } = req.body || {};
+    if (typeof remarks !== "string" || remarks.length > 1000) {
+      return res.status(400).json({ message: "Remarks must be 1000 characters or fewer" });
+    }
     const leave = await Leave.findById(req.params.id).populate({
       path: "user",
-      select: "name email reportingManager",
+      select: "name email role reportingManager",
       populate: {
         path: "reportingManager",
         select: "name email"
       }
     });
     if (!leave) return res.status(404).json({ message: "Leave not found" });
+    if (req.user?.role === "manager" && leave.user?.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot manage Admin leave requests" });
+    }
     if (leave.status !== "Pending")
       return res
         .status(400)
         .json({ message: "Only pending leaves can be rejected" });
 
     leave.status = "Rejected";
+    leave.approvalRemarks = typeof remarks === "string" ? remarks.trim() : "";
     await leave.save();
 
     // Notify the employee about leave rejection
@@ -1537,6 +1659,9 @@ const calculateSalaryDetails = async (userId, monthName, year) => {
   const monthEnd = new Date(year, monthIndex + 1, 0);
   monthEnd.setHours(23, 59, 59, 999);
 
+  const yearStart = new Date(year, 0, 1);
+  yearStart.setHours(0, 0, 0, 0);
+
   const daysInMonth = monthEnd.getDate();
 
   const attendances = await Attendance.find({
@@ -1548,128 +1673,35 @@ const calculateSalaryDetails = async (userId, monthName, year) => {
     user: userId,
     status: 'Approved',
     fromDate: { $lte: monthEnd },
-    toDate: { $gte: monthStart }
+    toDate: { $gte: yearStart }
   }).lean();
 
   const holidays = await Holiday.find({
     date: { $gte: monthStart, $lte: monthEnd }
   }).lean();
 
-  const holidaySet = new Set();
-  const weekendSet = new Set();
-  
-  for (let i = 1; i <= daysInMonth; i++) {
-    const date = new Date(year, monthIndex, i);
-    const dayOfWeek = date.getDay();
-    
-    if (dayOfWeek === 0) {
-      weekendSet.add(i);
-    }
-  }
-
-  holidays.forEach(holiday => {
-    const day = new Date(holiday.date).getDate();
-    if (!weekendSet.has(day)) {
-      holidaySet.add(day);
-    }
+  const attendanceTotals = calculateSalaryAttendance({
+    year,
+    monthIndex,
+    daysInMonth,
+    attendances,
+    leaves,
+    holidays,
+    leaveAllowance: user.leaveAllowance,
   });
-
-  let presentDays = 0;
-  let absentDays = 0;
-  let overtimeDays = 0;
-  let fractionalAbsences = 0;
-  let unmarkedAbsences = 0;
-  let leaveDays = 0;
-  
-  const attendanceMap = new Map(attendances.map(a => [new Date(a.date).getDate(), a]));
-
-  const leaveDaysSet = new Set();
-  const priorPaidLeaveDaysSet = new Set();
-  leaves.forEach(leave => {
-    const leaveStart = new Date(leave.fromDate);
-    const leaveEnd = new Date(leave.toDate);
-    for (let d = new Date(leaveStart); d <= leaveEnd; d.setDate(d.getDate() + 1)) {
-      if (d.getMonth() === monthIndex && d.getFullYear() === year) {
-        const day = d.getDate();
-        if (d.getDay() !== 0) leaveDaysSet.add(day);
-      }
-      if (d.getFullYear() === year && d < monthStart) {
-        const dayIndex = d.getDay();
-        if (dayIndex !== 0) priorPaidLeaveDaysSet.add(d.toISOString().slice(0, 10));
-      }
-    }
-  });
-
-  const leaveAllowance = Math.max(0, Number(user.leaveAllowance) || 12);
-  let paidLeaveUsed = priorPaidLeaveDaysSet.size;
-  let paidLeaveDays = 0;
-  let unpaidLeaveDays = 0;
-
-  for (let i = 1; i <= daysInMonth; i++) {
-    if (weekendSet.has(i) || holidaySet.has(i)) {
-      presentDays += 1;
-      continue;
-    }
-
-    const isLeave = leaveDaysSet.has(i);
-    const att = attendanceMap.get(i);
-
-    if (isLeave) {
-      if (paidLeaveUsed < leaveAllowance) {
-        presentDays += 1;
-        paidLeaveUsed++;
-        paidLeaveDays++;
-        leaveDays++;
-      } else {
-        absentDays++;
-        unpaidLeaveDays++;
-        unmarkedAbsences++;
-      }
-    } else if (att) {
-      if (
-        att.status === 'Present' ||
-        att.status === 'Late' ||
-        att.status === 'Early Checkout' ||
-        att.status === 'Half Day' ||
-        att.status === 'Half Day (Approved)' ||
-        att.status === 'Half Day (Unapproved)' ||
-        att.status === 'Over-time'
-      ) {
-        let workingHours = 0;
-        if (att.checkIn && att.checkOut) {
-          const checkInTime = new Date(att.checkIn);
-          const checkOutTime = new Date(att.checkOut);
-          const totalMs = checkOutTime.getTime() - checkInTime.getTime();
-          const breakMs = (att.total_break_minutes || 0) * 60 * 1000;
-          workingHours = Math.max(0, (totalMs - breakMs) / (1000 * 60 * 60));
-        }
-        const credit = Math.min(1.0, workingHours / 7.5);
-        presentDays += credit;
-        const deduction = 1.0 - credit;
-        absentDays += deduction;
-        if (deduction > 0) {
-          fractionalAbsences += deduction;
-        }
-        if (att.status === 'Over-time') {
-          overtimeDays++;
-        }
-      } else if (att.status === 'Absent' || att.status === 'Leave') {
-        absentDays++;
-        if (isLeave) {
-          leaveDays++;
-        } else {
-          unmarkedAbsences++;
-        }
-      }
-    } else {
-      absentDays++;
-      if (isLeave) {
-        leaveDays++;
-      } else {
-        unmarkedAbsences++;
-      }
-    }
-  }
+  const {
+    leaveAllowance,
+    presentDays,
+    absentDays,
+    overtimeDays,
+    fractionalAbsences,
+    unmarkedAbsences,
+    leaveDays,
+    paidLeaveDays,
+    unpaidLeaveDays,
+    weekends,
+    holidays: holidayCount,
+  } = attendanceTotals;
 
   // Salary entered in User.salary is annual CTC.
   const annualCTC = Number(user.salary) || 0;
@@ -1712,8 +1744,8 @@ const calculateSalaryDetails = async (userId, monthName, year) => {
     totalDeductions,
     netSalary: calculatedSalary,
     effectiveWorkDays: Math.max(0, daysInMonth - absentDays),
-    weekends: weekendSet.size,
-    holidays: holidaySet.size
+    weekends,
+    holidays: holidayCount
   };
 };
 
@@ -1724,6 +1756,13 @@ export const calculateSalary = async (req, res) => {
 
     if (!userId) return res.status(400).json({ message: "userId is required" });
     if (!month) return res.status(400).json({ message: "month is required" });
+
+    if (req.user?.role === "manager") {
+      const targetUser = await User.findById(userId).select("role");
+      if (targetUser?.role === "admin") {
+        return res.status(403).json({ message: "Manager cannot access Admin salary data" });
+      }
+    }
 
     const monthNormalized = String(month).trim().toLowerCase();
     const numericYear = Number(year || new Date().getFullYear());
@@ -1743,7 +1782,8 @@ export const calculateSalary = async (req, res) => {
 // GET /api/admin/salary
 export const getAllSalaries = async (req, res) => {
   try {
-    const records = await Salary.find({})
+    const visibleUserIds = await getManagerVisibleUserIds(req);
+    const records = await Salary.find(visibleUserIds ? { user: { $in: visibleUserIds } } : {})
       .populate("user", "name email")
       .sort({ creditedOn: -1 });
     res.json(records);
@@ -1759,6 +1799,9 @@ export const previewSalarySlip = async (req, res) => {
     const { id } = req.params;
     const record = await Salary.findById(id).populate("user");
     if (!record) return res.status(404).json({ message: "Salary record not found" });
+    if (req.user?.role === "manager" && record.user?.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot access Admin salary data" });
+    }
 
     // Recompute salary breakdown for this record so the PDF uses the same
     // detailed calculation (present/absent, daily rate, deductions) as the
@@ -1794,6 +1837,12 @@ export const creditSalary = async (req, res) => {
 
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ message: "User not found" });
+    if (req.user?.role === "manager" && user.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot manage Admin profile verification" });
+    }
+    if (req.user?.role === "manager" && user.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot modify Admin salary data" });
+    }
 
     // Prevent duplicate credit for same user-month-year
     const existing = await Salary.findOne({ user: userId, month: monthNormalized, year: numericYear });
@@ -2051,7 +2100,8 @@ export const getDelayReport = async (req, res) => {
 // Get detailed report data for a user
 export const getUserReportData = async (req, res) => {
   try {
-    const { userId, startDate, endDate, projectStatus } = req.query;
+    const { userId, startDate, endDate, projectStatus, reportType } = req.query;
+    const includeRoleWorkActivity = ["tech-lead", "ba", "sales-executive"].includes(reportType);
 
     if (!userId) {
       return res.status(400).json({ message: "userId is required" });
@@ -2070,12 +2120,23 @@ export const getUserReportData = async (req, res) => {
     const { end: uEnd } = getIndiaDayRange(new Date(endBase));
     const reportStart = startDate ? getIndiaDayRange(new Date(startDate)).start : null;
     const reportEnd = endDate ? getIndiaDayRange(new Date(endDate)).end : null;
+    // DailyWorkLog stores its date as YYYY-MM-DD, so use sortable date strings
+    // for the same requested reporting window.
+    const workLogStart = startDate || uStart.toISOString().slice(0, 10);
+    const workLogEnd = endDate || uEnd.toISOString().slice(0, 10);
 
     // Fetch records in range
-    const [rawAttendances, rawHolidays, rawLeaves] = await Promise.all([
+    const [rawAttendances, rawHolidays, rawLeaves, workLogs] = await Promise.all([
       Attendance.find({ user: userId, date: { $gte: uStart, $lte: uEnd } }).sort({ date: 1 }).lean(),
       Holiday.find({ date: { $gte: uStart, $lte: uEnd } }).lean(),
       Leave.find({ user: userId, fromDate: { $lte: uEnd }, toDate: { $gte: uStart } }).sort({ fromDate: -1 }).lean(),
+      includeRoleWorkActivity
+        ? DailyWorkLog.find({ user: userId, date: { $gte: workLogStart, $lte: workLogEnd } })
+            .populate("entries.project", "name")
+            .populate("entries.task", "description status")
+            .sort({ date: -1 })
+            .lean()
+        : Promise.resolve([]),
     ]);
 
     // Maps/sets
@@ -2197,6 +2258,11 @@ export const getUserReportData = async (req, res) => {
     const totalTasks = tasks.length;
     const completedTasks = tasks.filter(t => t.status === 'Completed').length;
     const delayedTasks = tasks.filter(t => t.delayCount > 0).length;
+    const workActivityEntries = workLogs.reduce((total, log) => total + (log.entries || []).length, 0);
+    const completedWorkActivities = workLogs.reduce(
+      (total, log) => total + (log.entries || []).filter(entry => entry.status === "Completed").length,
+      0
+    );
   const totalAttendance = rawAttendances.filter((attendance) => Boolean(attendance.checkIn)).length;
   const presentDays = attendances.filter(a => a.status === 'Present' || a.status === 'Over-time').length;
 
@@ -2208,7 +2274,8 @@ export const getUserReportData = async (req, res) => {
       totalAttendance,
       presentDays,
       attendanceRate: totalAttendance > 0 ? ((presentDays / totalAttendance) * 100).toFixed(1) : 0,
-      totalLeaves: leaves.length
+      totalLeaves: leaves.length,
+      ...(includeRoleWorkActivity ? { workActivityEntries, completedWorkActivities } : {})
     };
 
     res.json({
@@ -2217,6 +2284,7 @@ export const getUserReportData = async (req, res) => {
       leaves,
       projects,
       tasks,
+      ...(includeRoleWorkActivity ? { workLogs } : {}),
       performanceSummary
     });
   } catch (err) {
@@ -2228,7 +2296,7 @@ export const getUserReportData = async (req, res) => {
 // Document Verification
 export const getEmployeesForVerification = async (req, res) => {
   try {
-    const users = await User.find({ role: { $in: ["employee", "leader", "hr"] } })
+    const users = await User.find({ role: { $in: ["employee", "leader", "team_lead", "tech_lead", "hr"] } })
       .select("name email role documents profileVerified")
       .lean();
 
@@ -2297,6 +2365,9 @@ export const verifyDocument = async (req, res) => {
 
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ message: "User not found" });
+    if (req.user?.role === "manager" && user.role === "admin") {
+      return res.status(403).json({ message: "Manager cannot manage Admin profile verification" });
+    }
 
     if (!user.documents || !user.documents[documentType]) {
       return res.status(400).json({ message: "Document type not found" });
@@ -2587,7 +2658,8 @@ export const getAllTasksAdmin = async (req, res) => {
   try {
     const { status, search } = req.query;
 
-    const filter = {};
+    const visibleUserIds = await getManagerVisibleUserIds(req);
+    const filter = visibleUserIds ? { assignedTo: { $in: visibleUserIds } } : {};
     if (status && status !== "All") filter.status = status;
 
     const tasks = await Task.find(filter)
@@ -2666,6 +2738,9 @@ export const getUserFullView = async (req, res) => {
 
     if (!user) {
       return res.status(404).json({ message: "User not found" });
+    }
+    if (["hr", "manager"].includes(req.user?.role) && user.role === "admin") {
+      return res.status(403).json({ message: `${req.user.role === "hr" ? "HR" : "Manager"} cannot view Admin account details` });
     }
 
     const attendance = await Attendance.find({ user: id })
@@ -2799,7 +2874,7 @@ export const getPresenceReport = async (req, res) => {
   }
 };
 
-// Get half-hourly daily work logs for admin & leader
+// Get daily work logs for admin, manager, leader, and HR read-only views
 export const getDailyWorkLogsAdmin = async (req, res) => {
   try {
     const { date, userId, projectId } = req.query;

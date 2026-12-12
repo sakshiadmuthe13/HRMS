@@ -1,5 +1,5 @@
 import express from "express";
-import { getAllUsersForEmails, sendLetterEmail } from "../controllers/hrController.js";
+import { getAllUsersForEmails, sendLetterEmail, getMyProfile, updateMyProfile } from "../controllers/hrController.js";
 import {
   addCandidate,
   getCandidates,
@@ -7,7 +7,7 @@ import {
   sendCandidateEmail,
   parseResume
 } from "../controllers/hiringCandidateController.js";
-import { uploadSingleFile, uploadToImageKit, uploadArray } from "../middleware/uploadMiddleware.js";
+import { handleMultipleUploads, uploadSingleFile, uploadToImageKit, uploadArray } from "../middleware/uploadMiddleware.js";
 import {
   getAllEmployeesAdmin,
   createEmployeeAdmin,
@@ -26,7 +26,7 @@ import {
   searchEmployeesForAdmin,
   getUserFullView,
 } from "../controllers/adminController.js";
-import { protectAdmin } from "../middleware/authMiddleware.js";
+import { denyAdminMutation, denyManagerAdminManagement, protectAdmin } from "../middleware/authMiddleware.js";
 import {
   getAllLeadersAdmin,
   createLeaderAdmin,
@@ -57,17 +57,35 @@ import {
   getUserLeaveInfo,
 } from "../controllers/adminController.js";
 import { getEmployeesForVerification, verifyDocument, unverifyDocument } from "../controllers/adminController.js";
+import {
+  getManagedUsers,
+  getReportingAuthorities,
+  createManagedUser,
+  updateManagedUser,
+  deleteManagedUser,
+} from "../controllers/employeeManagementController.js";
 
 const router = express.Router();
 
 // Protect all admin routes
 router.use(protectAdmin);
 
+// Manager and Admin profile
+router.get("/profile", getMyProfile);
+router.put("/profile", handleMultipleUploads, updateMyProfile);
+
 // Employee CRUD routes
 router.get("/employees", getAllEmployeesAdmin);
 router.post("/employees", createEmployeeAdmin);
 router.put("/employees/:id", updateEmployeeAdmin);
 router.delete("/employees/:id", deleteEmployeeAdmin);
+
+// Centralized employee and system-user management
+router.get("/management/users", getManagedUsers);
+router.get("/management/reporting-authorities", getReportingAuthorities);
+router.post("/management/users", createManagedUser);
+router.put("/management/users/:id", updateManagedUser);
+router.delete("/management/users/:id", deleteManagedUser);
 
 // Leader CRUD routes
 router.get("/leaders", getAllLeadersAdmin);
@@ -76,10 +94,10 @@ router.put("/leaders/:id", updateLeaderAdmin);
 router.delete("/leaders/:id", deleteLeaderAdmin);
 
 // Admin CRUD routes
-router.get("/admins", getAllAdminsAdmin);
-router.post("/admins", createAdminAdmin);
-router.put("/admins/:id", updateAdminAdmin);
-router.delete("/admins/:id", deleteAdminAdmin);
+router.get("/admins", denyManagerAdminManagement, getAllAdminsAdmin);
+router.post("/admins", denyManagerAdminManagement, createAdminAdmin);
+router.put("/admins/:id", denyManagerAdminManagement, updateAdminAdmin);
+router.delete("/admins/:id", denyManagerAdminManagement, deleteAdminAdmin);
 
 // HR CRUD routes
 router.get("/hrs", getAllHRsAdmin);
@@ -104,15 +122,15 @@ router.get("/salary/slip/:id", previewSalarySlip);
 
 // Team management routes
 router.get("/teams", getAllTeams);
-router.post("/teams", createTeam);
-router.put("/teams/:id", updateTeam);
-router.delete("/teams/:id", deleteTeam);
+router.post("/teams", denyAdminMutation, createTeam);
+router.put("/teams/:id", denyAdminMutation, updateTeam);
+router.delete("/teams/:id", denyAdminMutation, deleteTeam);
 
 // Project management routes
 router.get("/projects", getAllProjects);
-router.post("/projects", createProject);
-router.put("/projects/:id", updateProject);
-router.delete("/projects/:id", deleteProject);
+router.post("/projects", denyAdminMutation, createProject);
+router.put("/projects/:id", denyAdminMutation, updateProject);
+router.delete("/projects/:id", denyAdminMutation, deleteProject);
 
 // leave management routes
 router.get("/leave/all", getAllLeaves);

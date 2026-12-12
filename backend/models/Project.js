@@ -6,7 +6,11 @@ const projectSchema = new mongoose.Schema({
   description: { type: String },
   startDate: { type: Date },
   endDate: { type: Date },
-  status: { type: String, enum: ["Planning", "In Progress", "Completed", "On Hold"], default: "Planning" },
+  status: {
+    type: String,
+    enum: ["Planning", "To Do", "In Progress", "Completed", "On Hold", "Cancelled"],
+    default: "Planning",
+  },
   completion: { type: Number, default: 0 }, // % progress
   assignedTeams: [{ type: mongoose.Schema.Types.ObjectId, ref: "Team" }],
 });

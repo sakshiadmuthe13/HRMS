@@ -1,14 +1,23 @@
 // controllers/leaderController.js
-import { startOfDay, endOfDay, format } from "date-fns";
+import {
+  startOfDay,
+  endOfDay,
+  format,
+  startOfWeek,
+  startOfMonth,
+} from "date-fns";
+import mongoose from "mongoose";
 import Team from "../models/Team.js";
 import Project from "../models/Project.js";
 import Attendance from "../models/Attendance.js";
 import Task from "../models/Task.js";
 import Leave from "../models/Leave.js";
+import DailyWorkLog from "../models/DailyWorkLog.js";
 import Holiday from "../models/Holiday.js";
 import User from "../models/User.js";
 import { sendMail } from "../config/nodemailer.js";
 import { createNotification } from "./notificationController.js";
+import { notifyProfileDocumentUpload } from "../utils/profileDocumentNotifications.js";
 
 // ---------------- Celebrations ------------------
 // Helpers to compute today's IST date parts and query users
@@ -81,10 +90,9 @@ export const getLeaderTeams = async (req, res) => {
     const leaderId = req.user._id; // leader's ID from auth middleware
 
     // Find all teams where this user is the leader
-    const teams = await Team.find({ leader: leaderId }).populate(
-      "members",
-      "name email"
-    );
+    const teams = await Team.find({ leader: leaderId })
+      .populate("leader", "name")
+      .populate("members", "name email position department");
 
     res.status(200).json(teams);
   } catch (err) {
@@ -99,13 +107,17 @@ export const getLeaderProjects = async (req, res) => {
   try {
     const leaderId = req.user._id;
 
-    // Find all teams led by this leader
-    const leaderTeams = await Team.find({ leader: leaderId }).select("_id");
+    // Support both assignment directions: Project.assignedTeams and legacy Team.projects.
+    const leaderTeams = await Team.find({ leader: leaderId }).select("_id projects");
+    const teamIds = leaderTeams.map((team) => team._id);
+    const projectIdsFromTeams = leaderTeams.flatMap((team) => team.projects || []);
 
-    const teamIds = leaderTeams.map((t) => t._id);
-
-    // Find projects assigned to any of these teams
-    const projects = await Project.find({ assignedTeams: { $in: teamIds } })
+    const projects = await Project.find({
+      $or: [
+        { assignedTeams: { $in: teamIds } },
+        { _id: { $in: projectIdsFromTeams } },
+      ],
+    })
       .populate("assignedTeams", "name")
       .sort({ startDate: -1 });
 
@@ -121,6 +133,49 @@ export const getLeaderProjects = async (req, res) => {
   } catch (err) {
     console.error("Error fetching leader projects:", err);
     res.status(500).json({ message: "Failed to fetch leader projects." });
+  }
+};
+
+export const updateLeaderProjectStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowedStatuses = ["To Do", "In Progress", "On Hold", "Completed", "Cancelled"];
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid project ID" });
+    }
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ message: "Invalid project status" });
+    }
+
+    const leaderTeams = await Team.find({ leader: req.user._id }).select("_id projects");
+    const teamIds = leaderTeams.map((team) => team._id);
+    const projectIdsFromTeams = leaderTeams.flatMap((team) => team.projects || []);
+    const project = await Project.findOne({
+      _id: id,
+      $or: [
+        { assignedTeams: { $in: teamIds } },
+        { _id: { $in: projectIdsFromTeams } },
+      ],
+    });
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+
+    project.status = status;
+    if (status === "To Do") project.completion = 0;
+    else if (status === "In Progress") project.completion = 50;
+    else if (status === "Completed") project.completion = 100;
+    await project.save();
+
+    return res.status(200).json({
+      _id: project._id,
+      status: project.status,
+      completion: project.completion,
+    });
+  } catch (error) {
+    console.error("updateLeaderProjectStatus error:", error);
+    return res.status(500).json({ message: "Failed to update project status" });
   }
 };
 
@@ -614,7 +669,10 @@ export const getTeamMembersByProject = async (req, res) => {
 
     const teams = await Team.find({
       leader: leaderId,
-      _id: { $in: project.assignedTeams },
+      $or: [
+        { _id: { $in: project.assignedTeams } },
+        { projects: project._id },
+      ],
     }).populate("members", "name email");
 
     const memberMap = new Map();
@@ -700,7 +758,7 @@ export const applyLeaderLeave = async (req, res) => {
     });
 
     // Send email notification to all admins
-    const admins = await User.find({ role: "admin" });
+    const admins = await User.find({ role: { $in: ["admin", "manager"] } });
     const htmlContent = `
     <!DOCTYPE html>
 <html lang="en">
@@ -796,12 +854,122 @@ export const getMyLeaderLeaves = async (req, res) => {
   }
 };
 
+// GET /api/leader/leave/team
+export const getLeaderTeamLeaves = async (req, res) => {
+  try {
+    const leaderId = req.user._id;
+    const teams = await Team.find({ leader: leaderId })
+      .select("members")
+      .populate("members", "_id role");
+    const memberIds = Array.from(
+      new Set(
+        teams.flatMap((team) =>
+          (Array.isArray(team.members) ? team.members : [])
+            .filter(
+              (member) =>
+                member &&
+                member.role === "employee" &&
+                String(member._id) !== String(leaderId)
+            )
+            .map((member) => String(member._id))
+        )
+      )
+    );
+
+    if (memberIds.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    const leaves = await Leave.find({ user: { $in: memberIds } })
+      .populate("user", "name employeeId department position")
+      .sort({ appliedAt: -1 });
+
+    return res.status(200).json(leaves);
+  } catch (error) {
+    console.error("getLeaderTeamLeaves error:", error);
+    return res.status(500).json({ message: "Failed to fetch team leave requests" });
+  }
+};
+
+export const getLeaderDailyWorkLogs = async (req, res) => {
+  try {
+    const { date, userId, projectId } = req.query;
+    const teams = await Team.find({ leader: req.user._id })
+      .select("members")
+      .populate("members", "_id role");
+    const memberIds = Array.from(
+      new Set(
+        teams.flatMap((team) =>
+          team.members
+            .filter((member) => member && member.role === "employee")
+            .map((member) => String(member._id))
+        )
+      )
+    );
+
+    if (userId && userId !== "All") {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return res.status(400).json({ message: "Invalid employee ID" });
+      }
+      if (!memberIds.includes(String(userId))) {
+        return res.status(403).json({ message: "Employee is not part of your teams" });
+      }
+    }
+
+    if (memberIds.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    const query = {
+      user: userId && userId !== "All" ? userId : { $in: memberIds },
+    };
+    if (date && date !== "all") query.date = date;
+
+    let logs = await DailyWorkLog.find(query)
+      .populate("user", "name position department employeeId avatar profilePhoto role")
+      .populate("entries.project", "name")
+      .populate({ path: "entries.task", select: "description status project" });
+
+    if (projectId && projectId !== "All") {
+      logs = logs
+        .map((document) => {
+          const log = typeof document.toObject === "function"
+            ? document.toObject()
+            : document;
+          return {
+            ...log,
+            entries: (log.entries || []).filter((entry) => {
+              const entryProjectId =
+                entry.project?._id?.toString() || entry.project?.toString();
+              const taskProjectId =
+                entry.task?.project?._id?.toString() || entry.task?.project?.toString();
+              return (
+                entryProjectId === projectId.toString() ||
+                taskProjectId === projectId.toString()
+              );
+            }),
+          };
+        })
+        .filter((log) => log.entries.length > 0);
+    }
+
+    return res.status(200).json(logs || []);
+  } catch (error) {
+    console.error("getLeaderDailyWorkLogs error:", error);
+    return res.status(500).json({ message: "Failed to fetch team work logs" });
+  }
+};
+
 // PATCH /api/leader/leave/:id
 export const updateMyLeaderLeave = async (req, res) => {
   try {
     const leaderId = req.user._id;
     const { id } = req.params;
     const { reason, fromDate, toDate } = req.body;
+
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "status")) {
+      return res.status(403).json({ message: "Leaders cannot modify leave request status" });
+    }
 
     const leave = await Leave.findById(id);
     if (!leave) return res.status(404).json({ message: "Leave not found" });
@@ -900,10 +1068,14 @@ export const getLeaderDashboardSummary = async (req, res) => {
     const tasksCount = await Task.countDocuments({ assignedBy: leaderId });
 
     // Projects under Leader
-    const leaderTeams = await Team.find({ leader: leaderId }).select("_id");
-    const teamIds = leaderTeams.map((t) => t._id);
+    const leaderTeams = await Team.find({ leader: leaderId }).select("_id projects");
+    const teamIds = leaderTeams.map((team) => team._id);
+    const projectIdsFromTeams = leaderTeams.flatMap((team) => team.projects || []);
     const projectsCount = await Project.countDocuments({
-      assignedTeams: { $in: teamIds },
+      $or: [
+        { assignedTeams: { $in: teamIds } },
+        { _id: { $in: projectIdsFromTeams } },
+      ],
     });
 
     res.status(200).json({
@@ -915,6 +1087,246 @@ export const getLeaderDashboardSummary = async (req, res) => {
   } catch (err) {
     console.error("Error fetching leader dashboard summary:", err);
     res.status(500).json({ message: "Failed to fetch dashboard summary" });
+  }
+};
+
+const normalizeDepartment = (department) => {
+  const value = String(department || "").trim().toLowerCase();
+  if (value === "technical" || value === "tech") return "Technical";
+  if (value === "sales") return "Sales";
+  if (value === "hr" || value === "human resources") return "HR";
+  return null;
+};
+
+const getAnalyticsRange = (period, todayRange) => {
+  if (period === "all") return null;
+
+  const { start } = todayRange;
+  if (period === "weekly") {
+    return {
+      start: startOfWeek(start, { weekStartsOn: 1 }),
+      end: todayRange.end,
+    };
+  }
+  if (period === "monthly") {
+    return { start: startOfMonth(start), end: todayRange.end };
+  }
+  return todayRange;
+};
+
+const getAttendanceCategory = (status) => {
+  if (String(status || "").startsWith("Half Day")) return "Half Day";
+  if (status === "Leave") return "On Leave";
+  if (status === "Absent") return "Absent";
+  if (["Present", "Over-time", "Late", "Early Checkout"].includes(status)) {
+    return "Present";
+  }
+  return null;
+};
+
+const getDocumentId = (value) => {
+  if (value && typeof value === "object" && value._id) {
+    return value._id.toString();
+  }
+  return value?.toString();
+};
+
+// GET /api/leader/dashboard-analytics
+export const getLeaderDashboardAnalytics = async (req, res) => {
+  try {
+    const period = req.query.period || "daily";
+    const departmentFilter = req.query.department || "all";
+    const validPeriods = new Set(["daily", "weekly", "monthly", "all"]);
+    const validDepartments = new Set(["all", "Technical", "Sales", "HR"]);
+
+    if (!validPeriods.has(period) || !validDepartments.has(departmentFilter)) {
+      return res.status(400).json({ message: "Invalid analytics filter" });
+    }
+
+    const teams = await Team.find({ leader: req.user._id })
+      .select("_id name members projects")
+      .populate("members", "name position department")
+      .lean();
+    const teamIds = (Array.isArray(teams) ? teams : [])
+      .map((team) => getDocumentId(team?._id))
+      .filter(Boolean);
+    const teamIdSet = new Set(teamIds);
+    const memberMap = new Map();
+    (Array.isArray(teams) ? teams : []).forEach((team) => {
+      (team.members || []).forEach((member) => {
+        if (!member || typeof member !== "object") return;
+        const memberId = getDocumentId(member._id);
+        if (memberId && !memberMap.has(memberId)) memberMap.set(memberId, member);
+      });
+    });
+    const memberIds = Array.from(memberMap.keys());
+    const legacyProjectIds = (Array.isArray(teams) ? teams : []).flatMap((team) =>
+      (team.projects || []).map((projectId) => getDocumentId(projectId))
+    );
+    const todayRange = getIndiaDayRange();
+    const attendanceRange = getAnalyticsRange(period, todayRange);
+
+    const [projects, attendanceRecords, approvedLeaves, personnel] = await Promise.all([
+      Project.find({
+        $or: [
+          { assignedTeams: { $in: teamIds } },
+          { _id: { $in: legacyProjectIds } },
+        ],
+      })
+        .select("name startDate endDate status completion assignedTeams")
+        .lean(),
+      memberIds.length
+        ? Attendance.find({
+            user: { $in: memberIds },
+            ...(attendanceRange
+              ? { date: { $gte: attendanceRange.start, $lte: attendanceRange.end } }
+              : {}),
+          })
+            .select("user date status")
+            .lean()
+        : [],
+      memberIds.length
+        ? Leave.find({
+            user: { $in: memberIds },
+            status: "Approved",
+            ...(attendanceRange
+              ? {
+                  fromDate: { $lte: attendanceRange.end },
+                  toDate: { $gte: attendanceRange.start },
+                }
+              : { fromDate: { $lte: todayRange.end } }),
+          })
+            .select("user fromDate toDate halfDay")
+            .lean()
+        : [],
+      User.find({ role: { $ne: "admin" }, isActive: { $ne: false } })
+        .select("position department")
+        .lean(),
+    ]);
+
+    const projectsWithTeams = (Array.isArray(projects) ? projects : []).map((project) => {
+      const projectId = getDocumentId(project._id);
+      const assignedTeamIds = new Set(
+        (project.assignedTeams || [])
+          .map((teamId) => getDocumentId(teamId))
+          .filter((teamId) => teamIdSet.has(teamId))
+      );
+      (Array.isArray(teams) ? teams : []).forEach((team) => {
+        if ((team.projects || []).some((id) => getDocumentId(id) === projectId)) {
+          assignedTeamIds.add(getDocumentId(team._id));
+        }
+      });
+      const assignedEmployees = new Map();
+      (Array.isArray(teams) ? teams : [])
+        .filter((team) => assignedTeamIds.has(getDocumentId(team._id)))
+        .forEach((team) => {
+          (Array.isArray(team.members) ? team.members : []).forEach((member) => {
+            const memberId = getDocumentId(member._id);
+            if (memberId && member.name) assignedEmployees.set(memberId, String(member.name));
+          });
+        });
+      const status =
+        Number(project.completion) >= 100 || project.status === "Completed"
+          ? "Completed"
+          : "Ongoing";
+
+      return {
+        _id: project._id,
+        name: project.name,
+        startDate: project.startDate,
+        expectedCompletionDate: project.endDate,
+        status,
+        assignedEmployees: Array.from(assignedEmployees.values()).sort((a, b) =>
+          a.localeCompare(b)
+        ),
+      };
+    });
+
+    const completedProjects = projectsWithTeams.filter(
+      (project) => project.status === "Completed"
+    ).length;
+    const positionCounts = new Map();
+    (Array.isArray(personnel) ? personnel : [])
+      .filter((employee) => {
+        const department = normalizeDepartment(employee.department);
+        return departmentFilter === "all" || department === departmentFilter;
+      })
+      .forEach((employee) => {
+        const position =
+          typeof employee.position === "string" ? employee.position.trim() : "";
+        if (!position) return;
+        positionCounts.set(position, (positionCounts.get(position) || 0) + 1);
+      });
+    const positionTotal = Array.from(positionCounts.values()).reduce(
+      (total, count) => total + count,
+      0
+    );
+    const positionDistribution = Array.from(positionCounts, ([position, count]) => ({
+      position,
+      count,
+      percentage: positionTotal
+        ? Math.round((count / positionTotal) * 1000) / 10
+        : 0,
+    }));
+
+    const attendanceCounts = new Map([
+      ["Present", new Set()],
+      ["Absent", new Set()],
+      ["On Leave", new Set()],
+      ["Half Day", new Set()],
+    ]);
+    if (period === "daily") {
+      const dailyStatusByUser = new Map(
+        memberIds.map((memberId) => [memberId, "Absent"])
+      );
+      attendanceRecords.forEach((attendance) => {
+        const memberId = getDocumentId(attendance.user);
+        if (attendance.status === "Holiday") {
+          dailyStatusByUser.set(memberId, null);
+          return;
+        }
+        const category = getAttendanceCategory(attendance.status);
+        if (category) dailyStatusByUser.set(memberId, category);
+      });
+      approvedLeaves.forEach((leave) => {
+        const memberId = getDocumentId(leave.user);
+        if (leave.halfDay) dailyStatusByUser.set(memberId, "Half Day");
+        else if (dailyStatusByUser.get(memberId) === "Absent") {
+          dailyStatusByUser.set(memberId, "On Leave");
+        }
+      });
+      dailyStatusByUser.forEach((category, memberId) => {
+        if (category) attendanceCounts.get(category)?.add(memberId);
+      });
+    } else {
+      attendanceRecords.forEach((attendance) => {
+        const category = getAttendanceCategory(attendance.status);
+        const memberId = getDocumentId(attendance.user);
+        if (category && memberId) attendanceCounts.get(category)?.add(memberId);
+      });
+      approvedLeaves.forEach((leave) => {
+        const memberId = getDocumentId(leave.user);
+        const category = leave.halfDay ? "Half Day" : "On Leave";
+        if (memberId) attendanceCounts.get(category)?.add(memberId);
+      });
+    }
+
+    res.status(200).json({
+      projects: {
+        total: projectsWithTeams.length,
+        completed: completedProjects,
+        ongoing: projectsWithTeams.length - completedProjects,
+        details: projectsWithTeams,
+      },
+      attendance: Array.from(attendanceCounts, ([name, employees]) => ({
+        name,
+        count: employees.size,
+      })),
+      positions: positionDistribution,
+    });
+  } catch (err) {
+    console.error("Error fetching leader dashboard analytics:", err);
+    res.status(500).json({ message: "Failed to fetch leader dashboard analytics" });
   }
 };
 
@@ -1160,7 +1572,8 @@ export const updateMyLeaderProfile = async (req, res) => {
 
     // If any document was updated, send email to admins
     if (req.uploadedUrls && Object.keys(req.uploadedUrls).length > 0) {
-      const admins = await User.find({ role: "admin" });
+      await notifyProfileDocumentUpload(user, req.uploadedUrls);
+      const admins = await User.find({ role: { $in: ["admin", "manager"] } });
       const updatedDocs = Object.keys(req.uploadedUrls).join(", ");
       const htmlContent = `
         <!DOCTYPE html>

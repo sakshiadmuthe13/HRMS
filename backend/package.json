@@ -6,7 +6,8 @@
     "dev": "nodemon server.js",
     "start": "nodemon server.js",
     "admin:create": "node scripts/createAdmin.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "admin:reset-password": "node scripts/resetAdminPassword.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "Qirotech Innovation Pvt. Ltd.",

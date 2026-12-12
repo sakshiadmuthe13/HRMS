@@ -3,6 +3,7 @@ import express from "express";
 import {
   getLeaderTeams,
   getLeaderProjects,
+  updateLeaderProjectStatus,
   leaderCheckIn,
   leaderCheckOut,
   leaderStartBreak,
@@ -15,8 +16,11 @@ import {
   getTeamMembersByProject,
   applyLeaderLeave,
   getMyLeaderLeaves,
+  getLeaderTeamLeaves,
+  getLeaderDailyWorkLogs,
   updateMyLeaderLeave,
   getLeaderDashboardSummary,
+  getLeaderDashboardAnalytics,
   getTeamAttendance,
   getMyLeaderProfile,
   updateMyLeaderProfile,
@@ -25,7 +29,6 @@ import {
   getHolidaysForLeader,
 } from "../controllers/leaderController.js";
 import {
-  getAllTeams,
   createTeam,
   updateTeam,
   deleteTeam,
@@ -35,9 +38,8 @@ import {
   deleteProject,
   getAllLeadersAdmin,
   getAllEmployeesAdmin,
-  getDailyWorkLogsAdmin,
 } from "../controllers/adminController.js";
-import { protectLeader, protectLeaderOrAdmin } from "../middleware/authMiddleware.js";
+import { denyAdminMutation, protectLeader, protectLeaderOrAdmin } from "../middleware/authMiddleware.js";
 import { handleMultipleUploads, uploadSingleFile, uploadToImageKit } from "../middleware/uploadMiddleware.js";
 
 const router = express.Router();
@@ -47,9 +49,10 @@ router.get("/teams", protectLeader, getLeaderTeams);
 
 // Leader’s projects
 router.get("/projects", protectLeader, getLeaderProjects);
+router.patch("/projects/:id/status", protectLeader, updateLeaderProjectStatus);
 
 // Team management routes (Leader CRUD)
-router.get("/all-teams", protectLeader, getAllTeams);
+router.get("/all-teams", protectLeader, getLeaderTeams);
 router.post("/teams", protectLeader, createTeam);
 router.put("/teams/:id", protectLeader, updateTeam);
 router.delete("/teams/:id", protectLeader, deleteTeam);
@@ -72,19 +75,21 @@ router.post("/attendance/break/end", protectLeader, leaderEndBreak);
 router.get("/attendance", protectLeader, getLeaderAttendance);
 
 // Task management
-router.post("/assign-task", protectLeaderOrAdmin, uploadSingleFile, uploadToImageKit, assignTask);
-router.put("/tasks/:taskId", protectLeaderOrAdmin, uploadSingleFile, uploadToImageKit, updateTaskByAdminLeader);
-router.delete("/tasks/:taskId", protectLeaderOrAdmin, deleteTaskByAdminLeader);
+router.post("/assign-task", protectLeaderOrAdmin, denyAdminMutation, uploadSingleFile, uploadToImageKit, assignTask);
+router.put("/tasks/:taskId", protectLeaderOrAdmin, denyAdminMutation, uploadSingleFile, uploadToImageKit, updateTaskByAdminLeader);
+router.delete("/tasks/:taskId", protectLeaderOrAdmin, denyAdminMutation, deleteTaskByAdminLeader);
 router.get("/my-assigned-tasks", protectLeader, getTasksAssignedByLeader);
 router.get("/team-members", protectLeader, getTeamMembersByProject);
 
 // leaves
 router.post("/leave/apply", protectLeader, applyLeaderLeave);
 router.get("/leave/my", protectLeader, getMyLeaderLeaves);
+router.get("/leave/team", protectLeader, getLeaderTeamLeaves);
 router.patch("/leave/:id", protectLeader, updateMyLeaderLeave);
 
 // dashboard
 router.get("/dashboard", protectLeader, getLeaderDashboardSummary);
+router.get("/dashboard-analytics", protectLeader, getLeaderDashboardAnalytics);
 router.get("/team-attendance", protectLeader, getTeamAttendance);
 
 // profile
@@ -101,7 +106,7 @@ router.get("/celebrations/today", protectLeader, getTodayCelebrations);
 router.get("/holidays", protectLeader, getHolidaysForLeader);
 
 // work logs
-router.get("/work-logs", protectLeaderOrAdmin, getDailyWorkLogsAdmin);
+router.get("/work-logs", protectLeader, getLeaderDailyWorkLogs);
 
 export default router;
 

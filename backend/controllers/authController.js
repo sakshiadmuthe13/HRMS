@@ -8,7 +8,11 @@ import ResetToken from "../models/ResetToken.js";
 // ---------------------- Login ----------------------
 export const login = async (req, res) => {
   const { email, password } = req.body;
-  const user = await User.findOne({ email });
+  const originalEmail = typeof email === "string" ? email.trim() : "";
+  const normalizedEmail = originalEmail.toLowerCase();
+  const user =
+    (originalEmail && await User.findOne({ email: originalEmail })) ||
+    (normalizedEmail && await User.findOne({ email: normalizedEmail }));
   if (!user)
     return res.status(400).json({ message: "Invalid email or password" });
 
@@ -17,7 +21,7 @@ export const login = async (req, res) => {
     return res.status(400).json({ message: "Invalid email or password" });
 
   const token = generateToken(user._id, user.role);
-  res.json({ token, role: user.role, name: user.name });
+  res.json({ token, role: user.role, position: user.position, name: user.name });
 };
 
 // Send OTP

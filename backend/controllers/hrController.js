@@ -1,10 +1,11 @@
 import { startOfDay, endOfDay, format, startOfYear, endOfYear, differenceInCalendarDays } from "date-fns";
 import Attendance from "../models/Attendance.js";
-import Leave from "../models/Leave.js";
+import Leave, { LEAVE_TYPES } from "../models/Leave.js";
 import User from "../models/User.js";
 import Holiday from "../models/Holiday.js";
 import { createNotification } from "./notificationController.js";
 import { sendMail } from "../utils/sendMail.js";
+import { notifyProfileDocumentUpload } from "../utils/profileDocumentNotifications.js";
 
 const getIndiaDayRange = (date = new Date()) => {
   const istOffset = 5.5 * 60; // minutes
@@ -15,31 +16,58 @@ const getIndiaDayRange = (date = new Date()) => {
   return { start, end };
 };
 
+const HR_MANAGEABLE_LEAVE_ROLES = new Set(["employee", "leader", "team_lead", "tech_lead", "hr", "manager"]);
+
+const getPendingLeaveRequestsCount = async (hrUserId) => {
+  const pendingLeaves = await Leave.find({
+    status: "Pending",
+    user: { $ne: hrUserId },
+  }).populate("user", "role");
+  return pendingLeaves.filter(
+    (leave) => leave.user && HR_MANAGEABLE_LEAVE_ROLES.has(leave.user.role)
+  ).length;
+};
+
 export const getDashboard = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    const employeesCount = await User.countDocuments({ role: "employee" });
-    const leadersCount = await User.countDocuments({ role: "leader" });
-
-    // Today's attendance status
-    const now = new Date();
-    const { start: todayStart, end: todayEnd } = getIndiaDayRange(now);
-    const todayAttendance = await Attendance.findOne({
-      user: userId,
-      date: { $gte: todayStart, $lte: todayEnd },
-    });
-    const todayStatus = todayAttendance
-      ? todayAttendance.checkIn
-        ? "Checked In"
-        : "Absent"
-      : "Not Checked In";
+    const verificationDocumentFields = [
+      "passportPhoto",
+      "tenthMarksheet",
+      "twelthDiplomaMarksheet",
+      "graduationMarksheet",
+      "bankPassbookPhoto",
+      "aadharFront",
+      "aadharBack",
+      "panCard",
+      "cv",
+    ];
+    const [
+      employeesCount,
+      technicalEmployeesCount,
+      salesEmployeesCount,
+      pendingLeaveRequestsCount,
+      pendingProfileVerificationCount,
+    ] = await Promise.all([
+      User.countDocuments({ role: "employee" }),
+      User.countDocuments({ role: "employee", department: "Technical" }),
+      User.countDocuments({ role: "employee", department: "Sales" }),
+      getPendingLeaveRequestsCount(req.user._id),
+      User.countDocuments({
+        role: { $in: ["employee", "leader", "team_lead", "tech_lead", "hr"] },
+        profileVerified: { $ne: true },
+        $or: verificationDocumentFields.map((field) => ({
+          [`documents.${field}.path`]: { $exists: true, $ne: "" },
+        })),
+      }),
+    ]);
 
     res.status(200).json({
       userName: req.user.name,
       employeesCount,
-      leadersCount,
-      todayStatus,
+      technicalEmployeesCount,
+      salesEmployeesCount,
+      pendingLeaveRequestsCount,
+      pendingProfileVerificationCount,
     });
   } catch (err) {
     console.error("Dashboard error:", err);
@@ -86,6 +114,7 @@ export const updateMyProfile = async (req, res) => {
 
     const user = await User.findByIdAndUpdate(userId, updates, { new: true }).select("-password");
     if (!user) return res.status(404).json({ message: "User not found" });
+    await notifyProfileDocumentUpload(user, req.uploadedUrls);
     res.status(200).json({ message: "Profile updated successfully", user });
   } catch (error) {
     console.error("updateMyProfile error:", error);
@@ -418,14 +447,21 @@ export const getAttendance = async (req, res) => {
 export const applyLeave = async (req, res) => {
   try {
     const { reason, fromDate, toDate, halfDay, halfDayType } = req.body;
+    const leaveType = req.body.leaveType || "Other";
     const userId = req.user._id;
 
     if (!reason || !fromDate || !toDate) {
       return res.status(400).json({ message: "reason, fromDate and toDate are required" });
     }
+    if (!LEAVE_TYPES.includes(leaveType)) {
+      return res.status(400).json({ message: "Invalid leave type" });
+    }
 
     const from = new Date(fromDate);
     const to = new Date(toDate);
+    if (isNaN(from) || isNaN(to)) {
+      return res.status(400).json({ message: "Invalid date(s) provided" });
+    }
     if (to < from) {
       return res.status(400).json({ message: "toDate cannot be before fromDate" });
     }
@@ -438,6 +474,7 @@ export const applyLeave = async (req, res) => {
 
     const leave = await Leave.create({
       user: userId,
+      leaveType,
       reason,
       fromDate: from,
       toDate: to,
@@ -464,9 +501,29 @@ export const getMyLeaves = async (req, res) => {
     const userId = req.user._id;
     const leaves = await Leave.find({ user: userId }).sort({ appliedAt: -1 });
     const user = await User.findById(userId).select('leaveAllowance');
-    const leaveAllowance = user?.leaveAllowance || 12;
+    const leaveAllowance = user?.leaveAllowance ?? 12;
+    const yearStart = startOfYear(new Date());
+    const yearEnd = endOfYear(new Date());
+    let approvedUsedDays = 0;
+    for (const leave of leaves) {
+      if (leave.status !== "Approved") continue;
+      const from = new Date(leave.fromDate);
+      const to = new Date(leave.toDate);
+      if (isNaN(from) || isNaN(to)) continue;
+      if (leave.halfDay) {
+        if (from >= yearStart && from <= yearEnd) approvedUsedDays += 0.5;
+        continue;
+      }
+      const actualStart = from > yearStart ? from : yearStart;
+      const actualEnd = to < yearEnd ? to : yearEnd;
+      if (actualEnd >= actualStart) {
+        approvedUsedDays += differenceInCalendarDays(actualEnd, actualStart) + 1;
+      }
+    }
+    const paidUsedDays = Math.min(approvedUsedDays, leaveAllowance);
+    const unpaidUsedDays = Math.max(0, approvedUsedDays - leaveAllowance);
 
-    return res.status(200).json({ leaves, leaveAllowance });
+    return res.status(200).json({ leaves, leaveAllowance, approvedUsedDays, paidUsedDays, unpaidUsedDays });
   } catch (error) {
     console.error("getMyLeaves error:", error);
     return res.status(500).json({ message: "Error fetching leaves", error: error.message });
@@ -514,18 +571,17 @@ export const getAllAttendance = async (req, res) => {
   }
 };
 
-// HR specific: Manage all leaves for employees
+// HR specific: Manage leaves for employees, leaders, HR, and managers
 export const getAllLeaves = async (req, res) => {
   try {
-    const leaves = await Leave.find()
-      .populate("user", "name role")
+    const leaves = await Leave.find({ user: { $ne: req.user._id } })
+      .populate("user", "name role department position")
       .sort({ appliedAt: -1 });
-    
-    // Filter out leaves that don't belong to employees (or leaders)
-    // The user requested: "all the news schedule dead or taken by the employees"
-    const employeeLeaves = leaves.filter(l => l.user && l.user.role === "employee");
+    const manageableLeaves = leaves.filter(
+      (leave) => leave.user && HR_MANAGEABLE_LEAVE_ROLES.has(leave.user.role)
+    );
 
-    res.status(200).json(employeeLeaves);
+    res.status(200).json(manageableLeaves);
   } catch (error) {
     console.error("getAllLeaves error:", error);
     res.status(500).json({ message: "Failed to fetch leave requests" });
@@ -535,14 +591,30 @@ export const getAllLeaves = async (req, res) => {
 export const updateLeaveStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
-    
-    if (!["Approved", "Rejected", "Pending"].includes(status)) {
+    const { status, remarks = "" } = req.body;
+
+    if (!["Approved", "Rejected"].includes(status)) {
       return res.status(400).json({ message: "Invalid status" });
     }
+    if (typeof remarks !== "string" || remarks.length > 1000) {
+      return res.status(400).json({ message: "Remarks must be 1000 characters or fewer" });
+    }
 
-    const leave = await Leave.findByIdAndUpdate(id, { status }, { new: true }).populate("user", "name role");
+    const leave = await Leave.findById(id).populate("user", "name role");
     if (!leave) return res.status(404).json({ message: "Leave request not found" });
+    if (String(leave.user?._id) === String(req.user._id)) {
+      return res.status(403).json({ message: "You cannot manage your own leave request" });
+    }
+    if (!HR_MANAGEABLE_LEAVE_ROLES.has(leave.user?.role)) {
+      return res.status(403).json({ message: "HR can only manage employee, leader, Team Lead, Tech Lead, HR, and manager leave requests" });
+    }
+    if (leave.status !== "Pending") {
+      return res.status(400).json({ message: "Only pending leave requests can be updated" });
+    }
+
+    leave.status = status;
+    leave.approvalRemarks = typeof remarks === "string" ? remarks.trim() : "";
+    await leave.save();
 
     // notify the user
     await createNotification({
@@ -556,6 +628,63 @@ export const updateLeaveStatus = async (req, res) => {
   } catch (error) {
     console.error("updateLeaveStatus error:", error);
     res.status(500).json({ message: "Failed to update leave status" });
+  }
+};
+
+export const updateMyLeave = async (req, res) => {
+  try {
+    const leave = await Leave.findById(req.params.id);
+    if (!leave) return res.status(404).json({ message: "Leave request not found" });
+    if (String(leave.user) !== String(req.user._id)) {
+      return res.status(403).json({ message: "You can only update your own leave request" });
+    }
+    if (leave.status !== "Pending") {
+      return res.status(400).json({ message: "Only pending leave requests can be updated" });
+    }
+
+    if (req.body.status) {
+      if (req.body.status !== "Cancelled") {
+        return res.status(400).json({ message: "Invalid leave status update" });
+      }
+      leave.status = "Cancelled";
+      await leave.save();
+      return res.status(200).json(leave);
+    }
+
+    const { reason, fromDate, toDate, halfDay, halfDayType } = req.body;
+    const leaveType = req.body.leaveType;
+    if (reason !== undefined) leave.reason = reason;
+    if (leaveType !== undefined) {
+      if (!LEAVE_TYPES.includes(leaveType)) {
+        return res.status(400).json({ message: "Invalid leave type" });
+      }
+      leave.leaveType = leaveType;
+    }
+
+    if (fromDate !== undefined) {
+      leave.fromDate = new Date(fromDate);
+    }
+    if (toDate !== undefined) {
+      leave.toDate = new Date(toDate);
+    }
+    if (isNaN(leave.fromDate) || isNaN(leave.toDate)) {
+      return res.status(400).json({ message: "Invalid date(s) provided" });
+    }
+    if (leave.toDate < leave.fromDate) {
+      return res.status(400).json({ message: "toDate cannot be before fromDate" });
+    }
+    if (halfDay !== undefined) leave.halfDay = Boolean(halfDay);
+    if (halfDayType !== undefined) leave.halfDayType = leave.halfDay ? halfDayType : null;
+    const oneDay = 1000 * 60 * 60 * 24;
+    leave.totalDays = leave.halfDay
+      ? 0.5
+      : Math.floor((leave.toDate - leave.fromDate) / oneDay) + 1;
+
+    await leave.save();
+    return res.status(200).json(leave);
+  } catch (error) {
+    console.error("updateMyLeave error:", error);
+    return res.status(500).json({ message: "Failed to update leave request" });
   }
 };
 

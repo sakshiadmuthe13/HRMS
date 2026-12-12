@@ -53,7 +53,10 @@ export const protectLeader = async (req, res, next) => {
     if (!req.user) return res.status(401).json({ message: "User not found" });
 
     // Then, check role
-    if (req.user.role !== "leader") {
+    const normalizedRole = String(req.user.role || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const normalizedPosition = String(req.user.position || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (!["leader", "team_lead", "tech_lead"].includes(normalizedRole)
+      && !["team_lead", "tech_lead"].includes(normalizedPosition)) {
       return res.status(403).json({ message: "Require leader role" });
     }
 
@@ -73,8 +76,12 @@ export const protectLeaderOrAdmin = async (req, res, next) => {
     req.user = await User.findById(decoded.id).select("-password");
     if (!req.user) return res.status(401).json({ message: "User not found" });
 
-    if (req.user.role !== "leader" && req.user.role !== "admin") {
-      return res.status(403).json({ message: "Require leader or admin role" });
+    const normalizedRole = String(req.user.role || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const normalizedPosition = String(req.user.position || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const isLeader = ["leader", "team_lead", "tech_lead"].includes(normalizedRole)
+      || ["team_lead", "tech_lead"].includes(normalizedPosition);
+    if (!isLeader && !["admin", "manager"].includes(normalizedRole)) {
+      return res.status(403).json({ message: "Require leader, admin, or manager role" });
     }
 
     next();
@@ -85,7 +92,23 @@ export const protectLeaderOrAdmin = async (req, res, next) => {
 
 export const protectAdmin = async (req, res, next) => {
   await protect(req, res, async () => {
-    if (req.user.role !== "admin") return res.status(403).json({ message: "Require admin role" });
+    if (req.user.role !== "admin" && req.user.role !== "manager") {
+      return res.status(403).json({ message: "Require admin or manager role" });
+    }
     next();
   });
+};
+
+export const denyAdminMutation = (req, res, next) => {
+  if (req.user?.role === "admin") {
+    return res.status(403).json({ message: "Admin access is view-only for this module" });
+  }
+  next();
+};
+
+export const denyManagerAdminManagement = (req, res, next) => {
+  if (req.user?.role === "manager") {
+    return res.status(403).json({ message: "Managers cannot manage Admin accounts" });
+  }
+  next();
 };

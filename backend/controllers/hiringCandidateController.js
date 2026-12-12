@@ -97,6 +97,9 @@ export const sendCandidateEmail = async (req, res) => {
 
     const candidate = await HiringCandidate.findById(candidateId);
     if (!candidate) return res.status(404).json({ message: "Candidate not found" });
+    if (!subject?.trim() || !body?.trim()) {
+      return res.status(400).json({ message: "Email subject and body are required" });
+    }
 
     // Prepare attachments if files were uploaded
     const attachments = [];
@@ -141,7 +144,10 @@ export const sendCandidateEmail = async (req, res) => {
     res.json({ message: "Email sent and candidate updated successfully", candidate });
   } catch (error) {
     console.error("Error sending candidate email:", error);
-    res.status(500).json({ message: "Server Error", error: error.message });
+    const message = error.code === "EMAIL_NOT_CONFIGURED"
+      ? error.message
+      : "Failed to send email. Please check the mail server configuration and try again.";
+    res.status(500).json({ message });
   }
 };
 

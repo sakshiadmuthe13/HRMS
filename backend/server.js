@@ -94,6 +94,7 @@ io.on("connection", (socket) => {
   }
   if (socket.userRole) {
     socket.join(`role:${socket.userRole}`);
+    if (socket.userRole === "manager") socket.join("role:admin");
   }
 
   // Allow client to explicitly register/re-register their room (e.g. after auth)
@@ -104,6 +105,7 @@ io.on("connection", (socket) => {
     }
     if (role) {
       socket.join(`role:${role}`);
+      if (role === "manager") socket.join("role:admin");
       socket.userRole = role;
     }
     console.log(`Socket ${socket.id} registered to user:${userId} role:${role}`);
