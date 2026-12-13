@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from "react";
 import AdminSidebar from "./AdminSidebar";
 import DashboardNavbar from "../../components/DashboardNavbar";
-import EmployeesPage from "./EmployeesPage";
-import LeadersPage from "./LeadersPage";
-import AdminsPage from "./AdminsPage";
-import HRsPage from "./HRsPage";
+import EmployeeManagementPage from "./EmployeeManagementPage";
 import AttendancePage from "./AttendancePage";
 import AdminHolidayCalendar from "./AdminHolidayCalendar";
 import LeavesPage from "./LeavesPage";
 import SalaryPage from "../hr/HRSalaryPage";
 import HRGenerateLetterPage from "../hr/HRGenerateLetterPage";
 import HRHiringPage from "../hr/HRHiringPage";
+import HRProfilePage from "../hr/HRProfilePage";
+import HRManageAttendancePage from "../hr/HRManageAttendancePage";
 import ProfileVerificationPage from "./ProfileVerificationPage";
 import TeamsPage from "./TeamsPage";
 import ProjectsPage from "./ProjectsPage";
@@ -18,19 +17,26 @@ import ReportsPage from "./ReportsPage";
 import VacancyManagementPage from "../../components/VacancyManagementPage";
 import AdminTasksPage from "./AdminTasksPage";
 import AdminWorkLogsPage from "./AdminWorkLogsPage";
-import AdminContactEmployeePage from "./AdminContactEmployeePage";
 import DashboardSkeleton from "../../components/DashboardSkeleton";
-import { Users, UserCheck, FileText, Briefcase, Calendar, AlertTriangle, Shield, CheckCircle } from "lucide-react";
-import { differenceInDays, format } from "date-fns";
-import { motion } from "framer-motion";
+import { AdminModuleScope } from "../../components/AdminSelect";
+import DashboardHeroBanner from "../../components/dashboard/DashboardHeroBanner";
+import DashboardKpiGrid from "../../components/dashboard/DashboardKpiGrid";
+import SummaryDonutCard from "../../components/dashboard/SummaryDonutCard";
+import LeaveRequestsCard from "../../components/dashboard/LeaveRequestsCard";
+import PositionDistributionCard from "../../components/dashboard/PositionDistributionCard";
+import { getNotificationTab } from "../../utils/notificationNavigation";
+import { saveActiveDashboardTab } from "../../utils/activeDashboardTab";
+import { readDashboardNavigation, writeDashboardNavigation } from "../../utils/dashboardNavigation";
 import {
-  PieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  Legend,
-} from "recharts";
+  Users,
+  Crown,
+  Briefcase,
+  Calendar,
+  CalendarCheck,
+  CheckCircle,
+  UserRound,
+  UserCheck,
+} from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -67,19 +73,15 @@ const apiGet = (p) => fetchJson(p);
 
 const TABS = [
   "Dashboard",
-  "Employees",
-  "Leaders",
-  "HRs",
-  "Admins",
+  "Employee Management",
   "Attendance",
   "Holiday Calendar",
   "Leaves",
-  "Salary",
+  "Salary Management",
   "Teams",
   "Projects",
   "Tasks",
   "Work Activity Logs",
-  "Contact Employee",
   "Profile Verification",
   "Generate Letter",
   "Hiring & Vacancies",
@@ -87,8 +89,53 @@ const TABS = [
   "Reports",
 ];
 
-const AdminDashboard = () => {
-  const [active, setActive] = useState("Dashboard");
+const MANAGER_TABS = [
+  "Dashboard",
+  "Attendance",
+  "Employee Management",
+  "Employee Attendance",
+  "Work Activity Logs",
+  "Salary",
+  "Leave Management",
+  "Generate Letter",
+  "Hiring",
+  "Profile Verification",
+  "Profile",
+];
+
+const AdminDashboard = ({ managerMode = false }) => {
+  const panelTabs = managerMode ? MANAGER_TABS : TABS;
+  const storageKey = managerMode ? "hrms-active-manager-tab" : "hrms-active-admin-tab";
+  const [initialNavigation] = useState(() => readDashboardNavigation(storageKey, panelTabs));
+  const [active, setActive] = useState(initialNavigation.tab);
+  const [dashboardFilter, setDashboardFilter] = useState(initialNavigation.filter);
+  useEffect(() => {
+    saveActiveDashboardTab(storageKey, active);
+  }, [active, storageKey]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const navigation = readDashboardNavigation(storageKey, panelTabs);
+      setActive(navigation.tab);
+      setDashboardFilter(navigation.filter);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [panelTabs, storageKey]);
+
+  const navigateTo = (tab, filter = {}) => {
+    setActive(tab);
+    setDashboardFilter(filter);
+    writeDashboardNavigation(tab, filter);
+  };
+  const [loggedInRole] = useState(() => {
+    try {
+      return localStorage.getItem("role") || "admin";
+    } catch {
+      return "admin";
+    }
+  });
+  const isAdminViewOnly = loggedInRole === "admin";
   const [pageLoading, setPageLoading] = useState(true);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
@@ -98,19 +145,24 @@ const AdminDashboard = () => {
     }
   });
   const [summary, setSummary] = useState(null);
-  const [pendingLeaves, setPendingLeaves] = useState(0);
   const [totalProjects, setTotalProjects] = useState(0);
   const [todaysPresent, setTodaysPresent] = useState(0);
   const [pendingProfiles, setPendingProfiles] = useState(0);
+  const [todayLeaveCount, setTodayLeaveCount] = useState(0);
   const [projects, setProjects] = useState([]);
   const [allLeaves, setAllLeaves] = useState([]);
   const [filterStatus, setFilterStatus] = useState("All");
   const [userName, setUserName] = useState("");
-  const [delayedTasks, setDelayedTasks] = useState([]);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   useEffect(() => {
     const t = setTimeout(() => setPageLoading(false), 400);
     return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(intervalId);
   }, []);
 
   useEffect(() => {
@@ -123,16 +175,33 @@ const AdminDashboard = () => {
 
   const fetchSummary = async () => {
     try {
-      const [employees, leaders, verifications] = await Promise.all([
-        apiGet("/admin/employees"),
-        apiGet("/admin/leaders"),
+      const [users, verifications] = await Promise.all([
+        apiGet("/admin/management/users"),
         apiGet("/admin/verification/employees"),
       ]);
-      setSummary({
-        totalEmployees: employees.length,
-        totalLeaders: leaders.length,
+      const personnel = Array.isArray(users) ? users : [];
+      const chartUsers = personnel.filter((user) => user.role !== "admin" && user.isActive !== false && user.position?.trim());
+      const positionCounts = new Map();
+      chartUsers.forEach((user) => {
+        const position = user.position.trim();
+        positionCounts.set(position, (positionCounts.get(position) || 0) + 1);
       });
-      setPendingProfiles(verifications.filter(e => !e.profileVerified).length);
+      const positionTotal = [...positionCounts.values()].reduce((sum, count) => sum + count, 0);
+      setSummary({
+        totalManagers: personnel.filter((user) => user.role === "manager").length,
+        totalTeamLeads: personnel.filter((user) => user.role === "team_lead").length,
+        totalTechLeads: personnel.filter((user) => user.role === "tech_lead").length,
+        totalBA: personnel.filter((user) => user.role === "employee" && user.position === "BA").length,
+        totalSalesExecutives: personnel.filter((user) => user.role === "employee" && user.position === "Sales Executive").length,
+        positionDistribution: [...positionCounts.entries()]
+          .map(([position, count]) => ({
+            position,
+            count,
+            percentage: positionTotal ? Math.round((count / positionTotal) * 1000) / 10 : 0,
+          }))
+          .sort((a, b) => a.position.localeCompare(b.position)),
+      });
+      setPendingProfiles((verifications || []).filter((e) => !e.profileVerified).length);
     } catch (err) {
       console.error(err);
     }
@@ -141,8 +210,29 @@ const AdminDashboard = () => {
   const fetchLeaves = async () => {
     try {
       const res = await apiGet("/admin/leave/all");
-      setAllLeaves(res);
-      setPendingLeaves(res.filter((l) => l.status === "Pending").length);
+      const leaves = Array.isArray(res) ? res : [];
+      setAllLeaves(leaves);
+      const todayKey = new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: "Asia/Kolkata",
+      }).format(new Date());
+      const leaveDateKey = (value) => {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          timeZone: "Asia/Kolkata",
+        }).format(date);
+      };
+      setTodayLeaveCount(leaves.filter((leave) =>
+        leave.status === "Approved" &&
+        leave.user?.role !== "admin" &&
+        leaveDateKey(leave.fromDate) <= todayKey &&
+        leaveDateKey(leave.toDate) >= todayKey
+      ).length);
     } catch (err) {
       console.error(err);
     }
@@ -159,7 +249,12 @@ const AdminDashboard = () => {
   };
 
   const fetchAttendance = async () => {
-    const today = new Date().toISOString().split("T")[0];
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
     try {
       const res = await apiGet(`/admin/attendance/by-date?date=${today}`);
       const extractCheck = (row, which) => {
@@ -175,23 +270,15 @@ const AdminDashboard = () => {
           return row.attendanceRecords[0][which];
         return null;
       };
-      const count = (res || []).filter(r => {
+      const count = (res || []).filter((r) => {
         const rawStatus = r.status;
         const ci = extractCheck(r, "checkIn");
         const co = extractCheck(r, "checkOut");
         const isOvertime = rawStatus === "Over-time" || (rawStatus === "Holiday" && (ci || co));
-        return rawStatus === "Present" || isOvertime;
+        const presentStatus = ["Present", "Late", "Early Checkout", "Over-time", "Half Day", "Half Day (Approved)", "Half Day (Unapproved)"].includes(rawStatus);
+        return presentStatus || isOvertime || Boolean(ci);
       }).length;
       setTodaysPresent(count);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchDelayedTasks = async () => {
-    try {
-      const res = await apiGet("/admin/delayed-tasks");
-      setDelayedTasks(res || []);
     } catch (err) {
       console.error(err);
     }
@@ -203,7 +290,6 @@ const AdminDashboard = () => {
       fetchLeaves();
       fetchProjects();
       fetchAttendance();
-      fetchDelayedTasks();
     }
   }, [active]);
 
@@ -221,201 +307,208 @@ const AdminDashboard = () => {
 
 
 
-  const projectStatusData = () => {
-    const counts = {};
-    projects.forEach((p) => {
-      counts[p.status] = (counts[p.status] || 0) + 1;
-    });
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
+  const PROJECT_STATUSES = ["Completed", "In Progress", "Planning", "To Do", "On Hold", "Cancelled"];
+  const PROJECT_STATUS_COLORS = {
+    Completed: "#0E4D64",
+    "In Progress": "#12637E",
+    Planning: "#1A9DC2",
+    "To Do": "#4CB5D3",
+    "On Hold": "#8AD0E3",
+    Cancelled: "#94A3B8",
   };
 
-  const COLORS = ["#12637E", "#22C55E", "#F59E0B", "#EF4444"];
+  const projectStatusData = () => {
+    const counts = {};
+    PROJECT_STATUSES.forEach((status) => {
+      counts[status] = 0;
+    });
+    projects.forEach((p) => {
+      const key = p.status || "Planning";
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    return Object.entries(counts).map(([name, value]) => ({
+      name,
+      value,
+      color: PROJECT_STATUS_COLORS[name] || "#64748B",
+    }));
+  };
+
+  const summaryCards = [
+    {
+      label: "Total Managers",
+      val: summary?.totalManagers ?? "--",
+      icon: <Briefcase size={18} />,
+      targetTab: "Employee Management",
+      filter: { role: "manager" },
+    },
+    {
+      label: "Total Team Leaders",
+      val: summary?.totalTeamLeads ?? "--",
+      icon: <Crown size={18} />,
+      targetTab: "Employee Management",
+      filter: { role: "team_lead" },
+    },
+    {
+      label: "Total Tech Leaders",
+      val: summary?.totalTechLeads ?? "--",
+      icon: <UserCheck size={18} />,
+      targetTab: "Employee Management",
+      filter: { role: "tech_lead" },
+    },
+    {
+      label: "Total BA",
+      val: summary?.totalBA ?? "--",
+      icon: <UserRound size={18} />,
+      targetTab: "Employee Management",
+      filter: { position: "BA" },
+    },
+    {
+      label: "Total Sales Executives",
+      val: summary?.totalSalesExecutives ?? "--",
+      icon: <Users size={18} />,
+      targetTab: "Employee Management",
+      filter: { position: "Sales Executive" },
+    },
+    {
+      label: "Total Attendance",
+      val: todaysPresent,
+      icon: <CalendarCheck size={18} />,
+      targetTab: "Attendance",
+      filter: { attendanceStatus: "Present" },
+    },
+    {
+      label: "Employees on Leave Today",
+      val: todayLeaveCount,
+      icon: <Calendar size={18} />,
+      targetTab: "Leaves",
+      filter: { leaveStatus: "Approved", date: new Date().toISOString().slice(0, 10) },
+    },
+    {
+      label: "Total Projects",
+      val: totalProjects,
+      icon: <Briefcase size={18} />,
+      targetTab: "Projects",
+      filter: { projectStatus: "All" },
+    },
+    {
+      label: "Pending Profiles",
+      val: pendingProfiles,
+      icon: <CheckCircle size={18} />,
+      targetTab: "Profile Verification",
+      filter: { status: "pending" },
+    },
+  ];
+
+  const projectData = projectStatusData();
+  const totalProjectCount = projectData.reduce((sum, item) => sum + item.value, 0) || totalProjects;
+  const positionColors = ["#12637E", "#1A9DC2", "#22A06B", "#F59E0B", "#8B5CF6", "#EF4444", "#0EA5E9", "#64748B"];
+  const positionDistribution = summary?.positionDistribution || [];
+  const activePositionSlices = positionDistribution.filter((item) => item.count > 0);
+  const totalPositionCount = activePositionSlices.reduce((sum, item) => sum + item.count, 0);
+
+  const ROLE_OVERVIEW_LABELS = {
+    admin: "Admin",
+    hr: "HR",
+    leader: "Leader",
+    manager: "Manager",
+    employee: "Employee",
+  };
+  const roleLabel = ROLE_OVERVIEW_LABELS[String(loggedInRole || "").toLowerCase()] || "Admin";
 
   return (
-    <div className="flex bg-background text-primary min-h-screen">
-      <AdminSidebar tabs={TABS} active={active} onChange={setActive} isCollapsed={isCollapsed} onToggleCollapse={toggleCollapse} />
+    <div className="flex admin-shell-bg text-text min-h-screen overflow-x-hidden">
+      <AdminSidebar tabs={panelTabs} active={active} onChange={(tab) => navigateTo(tab)} isCollapsed={isCollapsed} onToggleCollapse={toggleCollapse} />
 
-      <main className={`flex-1 overflow-y-auto w-full transition-all duration-300 ${isCollapsed ? "md:ml-20" : "md:ml-60"}`}>
-        <DashboardNavbar />
-        <div className="px-6 sm:px-10 md:px-10 py-10 w-full">
+      <main className={`flex-1 min-w-0 overflow-y-auto w-full transition-all duration-300 ${isCollapsed ? "md:ml-20" : "md:ml-56"}`}>
+        <DashboardNavbar
+          compact
+          hideBottomBorder
+          onNotificationClick={(notification) => {
+            const tab = getNotificationTab(notification, loggedInRole);
+            if (tab) {
+              const verificationFilter = notification?.relatedUser
+                ? {
+                    verificationUserId: notification.relatedUser,
+                    verificationDocumentType: notification.documentTypes?.[0],
+                  }
+                : {};
+              navigateTo(tab, verificationFilter);
+            }
+          }}
+        />
+        <div className="px-4 sm:px-6 lg:px-7 pt-2 sm:pt-3 pb-5 w-full">
           {active === "Dashboard" && (
-            <section className={`flex flex-col h-full animate-fadeIn transition-all duration-300 ${isCollapsed ? "max-w-none w-full" : "max-w-7xl mx-auto"} space-y-12`}>
-              {/* Header */}
-              <header className="flex flex-col md:flex-row md:items-center justify-between gap-8 animate-slideUp">
-                <div>
-                  <h2 className="text-5xl font-black mb-3 text-primary tracking-tighter leading-tight">
-                    Welcome back, <span className="text-secondary">{userName || "Admin"}</span>!
-                  </h2>
-                  <p className="text-lg font-semibold text-secondary/70 flex items-center gap-2">
-                    <Briefcase size={20} className="text-primary" />
-                    System Overview Overview — {format(new Date(), 'MMMM yyyy')}
-                  </p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-right hidden sm:block">
-                    <div className="text-sm font-black text-primary">Master Control</div>
-                    <div className="text-[10px] font-bold text-secondary uppercase tracking-widest">v2.4.0 Active</div>
-                  </div>
-                  <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center border border-primary/20 shadow-inner">
-                    <Shield size={28} className="text-primary" />
-                  </div>
-                </div>
-              </header>
+            <section className={`flex flex-col h-full animate-fadeIn transition-all duration-300 ${isCollapsed ? "max-w-none w-full" : "max-w-[1380px] mx-auto"} space-y-4 sm:space-y-5`}>
+              <DashboardHeroBanner
+                userName={userName}
+                roleLabel={roleLabel}
+                currentTime={currentTime}
+              />
 
-              {/* Summary Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-8">
-                {[
-                  { label: "Total Employees", val: summary?.totalEmployees ?? "--", icon: <Users />, color: "bg-cyan-50 text-[#12637E]" },
-                  { label: "Total Leaders", val: summary?.totalLeaders ?? "--", icon: <UserCheck />, color: "bg-blue-50 text-[#1A9DC2]" },
-                  { label: "Today's Attendance", val: todaysPresent, icon: <Calendar />, color: "bg-emerald-50 text-emerald-600" },
-                  { label: "Pending Leaves", val: pendingLeaves, icon: <FileText />, color: "bg-amber-50 text-amber-600" },
-                  { label: "Pending Profiles", val: pendingProfiles, icon: <CheckCircle />, color: "bg-indigo-50 text-indigo-600" },
-                  { label: "Delayed Tasks", val: delayedTasks.length, icon: <AlertTriangle />, color: "bg-red-50 text-red-600" },
-                ].map((stat, i) => (
-                  <motion.div
-                    key={stat.label}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.05 }}
-                    className={`card-premium p-8 group relative overflow-hidden ${stat.label === 'Delayed Tasks' ? 'border-red-100' : ''}`}
-                  >
-                    <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                      {React.cloneElement(stat.icon, { size: 60 })}
-                    </div>
-                    <div className="flex items-center justify-between mb-6">
-                      <div className={`p-4 rounded-2xl ${stat.color} shadow-inner group-hover:scale-110 transition-transform duration-300`}>
-                        {React.cloneElement(stat.icon, { size: 28 })}
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <div className={`text-4xl font-black tracking-tight ${stat.label === 'Delayed Tasks' ? 'text-red-600' : 'text-primary'}`}>
-                        {stat.val}
-                      </div>
-                      <div className="text-[11px] font-black text-secondary/60 uppercase tracking-[0.25em]">{stat.label}</div>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
+              <DashboardKpiGrid cards={summaryCards} onNavigate={navigateTo} />
 
-              {/* Project Chart & Leave Requests */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-                {/* Project Pie Chart */}
-                <div className="card-premium p-8 h-full bg-white">
-                  <div className="flex items-center justify-between mb-8">
-                    <h3 className="text-2xl font-black text-primary tracking-tight">Project Summary</h3>
-                    <div className="w-10 h-10 bg-gray-50 rounded-xl flex items-center justify-center">
-                      <Briefcase size={20} className="text-secondary" />
-                    </div>
-                  </div>
-                  <div className="h-[300px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={projectStatusData()}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={60}
-                          outerRadius={100}
-                          paddingAngle={5}
-                          dataKey="value"
-                        >
-                          {projectStatusData().map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={COLORS[index % COLORS.length]}
-                              className="outline-none"
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip 
-                          contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
-                        />
-                        <Legend verticalAlign="bottom" height={36}/>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
+              <div className="flex flex-col gap-4">
+                <PositionDistributionCard
+                  slices={activePositionSlices}
+                  totalCount={totalPositionCount}
+                  colors={positionColors}
+                  showSegmentLabels={false}
+                  onItemClick={(item) => navigateTo("Employee Management", { position: item.position })}
+                />
 
-                {/* Leave Requests Table */}
-                <div className="card-premium p-8 h-full flex flex-col bg-white">
-                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-                    <h3 className="text-2xl font-black text-primary tracking-tight">Leave Requests</h3>
-                    <select
-                      value={filterStatus}
-                      onChange={(e) => setFilterStatus(e.target.value)}
-                      className="w-full md:w-auto px-4 py-2 border border-gray-100 rounded-xl bg-gray-50 text-primary text-xs font-bold uppercase tracking-widest focus:ring-4 focus:ring-primary/5 outline-none cursor-pointer transition-all"
-                    >
-                      <option value="All">All Requests</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Approved">Approved</option>
-                      <option value="Rejected">Rejected</option>
-                    </select>
-                  </div>
+                {/* Project Summary & Leave Requests */}
+                <div className="order-1 grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+                  <SummaryDonutCard
+                    title="Project Summary"
+                    icon={<Briefcase size={15} />}
+                    actionLabel="View All"
+                    onAction={() => navigateTo("Projects")}
+                    slices={projectData}
+                    totalCount={totalProjectCount}
+                    centerLabel="Total Projects"
+                    onSliceClick={(item) => navigateTo("Projects", { projectStatus: item.name })}
+                  />
 
-                  <div className="flex-1 overflow-hidden rounded-2xl border border-gray-100">
-                    <div className="overflow-x-auto overflow-y-auto max-h-[350px] no-scrollbar">
-                      <table className="w-full text-sm text-left">
-                        <thead className="bg-gray-50/50 sticky top-0 backdrop-blur-sm">
-                          <tr>
-                            <th className="px-6 py-4 font-black text-[10px] text-secondary uppercase tracking-widest">Name</th>
-                            <th className="px-6 py-4 font-black text-[10px] text-secondary uppercase tracking-widest text-center">Days</th>
-                            <th className="px-6 py-4 font-black text-[10px] text-secondary uppercase tracking-widest text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50">
-                          {allLeaves
-                            .filter((l) => filterStatus === "All" || l.status === filterStatus)
-                            .map((leave) => {
-                              const daysCount = differenceInDays(new Date(leave.toDate), new Date(leave.fromDate)) + 1;
-                              const statusStyle = {
-                                Approved: "bg-emerald-50 text-emerald-600 border-emerald-100",
-                                Pending: "bg-amber-50 text-amber-600 border-amber-100",
-                                Rejected: "bg-red-50 text-red-600 border-red-100",
-                              }[leave.status] || "bg-gray-50 text-gray-600";
-
-                              return (
-                                <tr key={leave._id} className="hover:bg-gray-50/50 transition-colors">
-                                  <td className="px-6 py-4">
-                                    <div className="font-bold text-primary">{leave.user?.name || "N/A"}</div>
-                                    <div className="text-[10px] font-medium text-secondary">{leave.user?.role || "N/A"}</div>
-                                  </td>
-                                  <td className="px-6 py-4 text-center font-black text-primary">{daysCount}</td>
-                                  <td className="px-6 py-4 text-right">
-                                    <span className={`inline-flex px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusStyle}`}>
-                                      {leave.status}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LeaveRequestsCard
+                    leaves={allLeaves}
+                    filterStatus={filterStatus}
+                    onFilterStatusChange={setFilterStatus}
+                    onViewAll={() => navigateTo("Leaves", { leaveStatus: filterStatus })}
+                  />
                 </div>
               </div>
             </section>
           )}
 
-          {/* Other Tabs */}
-          {active === "Employees" && <EmployeesPage />}
-          {active === "Leaders" && <LeadersPage />}
-          {active === "HRs" && <HRsPage />}
-          {active === "Admins" && <AdminsPage />}
-          {active === "Attendance" && <AttendancePage />}
-          {active === "Holiday Calendar" && <AdminHolidayCalendar />}
-          {active === "Leaves" && <LeavesPage />}
-          {active === "Salary" && <SalaryPage />}
-          {active === "Teams" && <TeamsPage />}
-          {active === "Projects" && <ProjectsPage />}
-          {active === "Tasks" && <AdminTasksPage />}
-          {(active === "Work Activity Logs" || active === "Activity Logs") && <AdminWorkLogsPage />}
-          {active === "Contact Employee" && <AdminContactEmployeePage />}
-          {active === "Profile Verification" && <ProfileVerificationPage />}
-          {active === "Reports" && <ReportsPage />}
-          {active === "Hiring & Vacancies" && <VacancyManagementPage />}
-          {active === "Generate Letter" && <HRGenerateLetterPage />}
-          {active === "Hiring" && <HRHiringPage />}
+          {/* Employee Management is the visual reference; scope the shared module styling to the remaining Admin tabs. */}
+          {active === "Employee Management" && <EmployeeManagementPage adminRoleMode adminPanelMode initialFilters={dashboardFilter} />}
+          {active !== "Dashboard" && active !== "Employee Management" && (
+            <AdminModuleScope>
+              {active === "Attendance" && <AttendancePage hideSubtitle initialStatus={dashboardFilter.attendanceStatus} />}
+              {managerMode && active === "Employee Attendance" && <HRManageAttendancePage hideSubtitle />}
+              {active === "Holiday Calendar" && <AdminHolidayCalendar />}
+              {(active === "Leaves" || (managerMode && active === "Leave Management")) && (
+                <LeavesPage hideSubtitle initialStatus={dashboardFilter.leaveStatus} initialDate={dashboardFilter.date} />
+              )}
+              {(active === "Salary" || active === "Salary Management") && <SalaryPage hideSubtitle />}
+              {active === "Teams" && <TeamsPage readOnly={isAdminViewOnly} hideSubtitle />}
+              {active === "Projects" && <ProjectsPage readOnly={isAdminViewOnly} hideSubtitle initialStatus={dashboardFilter.projectStatus} />}
+              {active === "Tasks" && <AdminTasksPage readOnly={isAdminViewOnly} initialStatus={dashboardFilter.taskStatus} />}
+              {(active === "Work Activity Logs" || active === "Activity Logs") && <AdminWorkLogsPage readOnly={isAdminViewOnly} hideSubtitle />}
+              {active === "Profile Verification" && (
+                <ProfileVerificationPage
+                  initialStatus={dashboardFilter.status}
+                  initialUserId={dashboardFilter.verificationUserId}
+                  initialDocumentType={dashboardFilter.verificationDocumentType}
+                />
+              )}
+              {managerMode && active === "Profile" && <HRProfilePage profileApiPrefix="/admin/profile" />}
+              {active === "Reports" && <ReportsPage />}
+              {active === "Hiring & Vacancies" && <VacancyManagementPage readOnly={isAdminViewOnly} hideSubtitle />}
+              {active === "Generate Letter" && <HRGenerateLetterPage hideSubtitle />}
+              {active === "Hiring" && <HRHiringPage hideSubtitle />}
+            </AdminModuleScope>
+          )}
         </div>
       </main>
     </div>

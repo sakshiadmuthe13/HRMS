@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import AdminSelect from "../../components/AdminSelect";
+import { hrSystemRoleLabel } from "../../utils/hrSystemRoleLabel";
 import { format } from "date-fns";
 import { jsPDF } from "jspdf";
 import { FileText, Send, Download, Eye, X, Mail, Printer } from "lucide-react";
@@ -1143,39 +1145,33 @@ const HRGenerateLetterPage = () => {
   const currentPositions = employeeType === "Full-Time" ? FULL_TIME_POSITIONS : INTERN_POSITIONS;
 
   return (
-    <section className="max-w-7xl mx-auto space-y-8 animate-fadeIn">
+    <section className="generate-letter-page max-w-7xl mx-auto space-y-6 animate-fadeIn">
+      <h2 className="text-3xl sm:text-4xl font-black text-primary tracking-tight">
+        Generate Letter
+      </h2>
+
       <div className="bg-white p-8 rounded-[2.5rem] shadow-xl shadow-primary/5 border border-gray-200 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-bl-[100px] -z-10" />
-
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-14 h-14 bg-cyan-50 rounded-2xl flex items-center justify-center text-[#1A9DC2]">
-            <FileText size={28} />
-          </div>
-          <div>
-            <h2 className="text-3xl font-black text-primary tracking-tight">Generate Letter</h2>
-            <p className="text-secondary font-medium mt-1">Create official letters dynamically</p>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
           {/* Form Section */}
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-bold text-secondary uppercase tracking-wider">Employee Type</label>
-                <select
+                <label className="text-sm font-semibold text-secondary">Employee Type</label>
+                <AdminSelect
                   value={employeeType}
                   onChange={(e) => setEmployeeType(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-primary text-sm rounded-xl focus:ring-4 focus:ring-primary/10 block p-3 font-medium transition-all shadow-sm"
                 >
                   <option value="Full-Time">Full-Time</option>
                   <option value="Intern">Intern</option>
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-bold text-secondary uppercase tracking-wider">Choose Category</label>
-                <select
+                <label className="text-sm font-semibold text-secondary">Choose Category</label>
+                <AdminSelect
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-primary text-sm rounded-xl focus:ring-4 focus:ring-primary/10 block p-3 font-medium transition-all shadow-sm"
@@ -1183,12 +1179,12 @@ const HRGenerateLetterPage = () => {
                   {currentCategories.map(cat => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-bold text-secondary uppercase tracking-wider">Position</label>
-                <select
+                <label className="text-sm font-semibold text-secondary">Position</label>
+                <AdminSelect
                   value={position}
                   onChange={(e) => setPosition(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-primary text-sm rounded-xl focus:ring-4 focus:ring-primary/10 block p-3 font-medium transition-all shadow-sm"
@@ -1196,19 +1192,19 @@ const HRGenerateLetterPage = () => {
                   {currentPositions.map(pos => (
                     <option key={pos} value={pos}>{pos}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-bold text-secondary uppercase tracking-wider">Gender</label>
-                <select
+                <label className="text-sm font-semibold text-secondary">Gender</label>
+                <AdminSelect
                   value={gender}
                   onChange={(e) => setGender(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-primary text-sm rounded-xl focus:ring-4 focus:ring-primary/10 block p-3 font-medium transition-all shadow-sm"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
-                </select>
+                </AdminSelect>
               </div>
             </div>
 
@@ -1216,7 +1212,7 @@ const HRGenerateLetterPage = () => {
               <h3 className="text-lg font-bold text-primary mb-4">Employee Details</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Employee Full Name</label>
+                  <label className="text-sm font-semibold text-secondary">Employee Full Name</label>
                   <input
                     type="text"
                     name="name"
@@ -1227,7 +1223,7 @@ const HRGenerateLetterPage = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Start Date</label>
+                  <label className="text-sm font-semibold text-secondary">Start Date</label>
                   <input
                     type="text"
                     name="startDate"
@@ -1238,7 +1234,7 @@ const HRGenerateLetterPage = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">End Date</label>
+                  <label className="text-sm font-semibold text-secondary">End Date</label>
                   <input
                     type="text"
                     name="endDate"
@@ -1249,7 +1245,7 @@ const HRGenerateLetterPage = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Letter Generated Date</label>
+                  <label className="text-sm font-semibold text-secondary">Letter Generated Date</label>
                   <input
                     type="text"
                     name="date"
@@ -1260,7 +1256,7 @@ const HRGenerateLetterPage = () => {
                 </div>
                 {selectedCategory === "Termination Letter" && (
                   <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-bold text-secondary uppercase tracking-wider">Reason for Termination</label>
+                    <label className="text-sm font-semibold text-secondary">Reason for Termination</label>
                     <textarea
                       name="reason"
                       value={formData.reason}
@@ -1273,7 +1269,7 @@ const HRGenerateLetterPage = () => {
                 {employeeType === "Full-Time" && selectedCategory === "Offer Letter" && (
                   <>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">CTC (e.g. 3,40,000)</label>
+                      <label className="text-sm font-semibold text-secondary">CTC (e.g. 3,40,000)</label>
                       <input
                         type="text"
                         name="ctc"
@@ -1283,7 +1279,7 @@ const HRGenerateLetterPage = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">CTC In Words</label>
+                      <label className="text-sm font-semibold text-secondary">CTC In Words</label>
                       <input
                         type="text"
                         name="ctcInWords"
@@ -1293,7 +1289,7 @@ const HRGenerateLetterPage = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">CTC Short (e.g. 3.4 Lacs)</label>
+                      <label className="text-sm font-semibold text-secondary">CTC Short (e.g. 3.4 Lacs)</label>
                       <input
                         type="text"
                         name="ctcShort"
@@ -1303,7 +1299,7 @@ const HRGenerateLetterPage = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">Fixed Salary (e.g. 3 Lacs)</label>
+                      <label className="text-sm font-semibold text-secondary">Fixed Salary (e.g. 3 Lacs)</label>
                       <input
                         type="text"
                         name="fixedSalary"
@@ -1313,7 +1309,7 @@ const HRGenerateLetterPage = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">Variable Salary (e.g. 40,000)</label>
+                      <label className="text-sm font-semibold text-secondary">Variable Salary (e.g. 40,000)</label>
                       <input
                         type="text"
                         name="variableSalary"
@@ -1323,7 +1319,7 @@ const HRGenerateLetterPage = () => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-sm font-bold text-secondary uppercase tracking-wider">Variable Per Quarter</label>
+                      <label className="text-sm font-semibold text-secondary">Variable Per Quarter</label>
                       <input
                         type="text"
                         name="variablePerQuarter"
@@ -1341,7 +1337,7 @@ const HRGenerateLetterPage = () => {
               <h3 className="text-lg font-bold text-primary mb-4">HR Details</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">HR Full Name</label>
+                  <label className="text-sm font-semibold text-secondary">HR Full Name</label>
                   <input
                     type="text"
                     name="hrFullName"
@@ -1352,7 +1348,7 @@ const HRGenerateLetterPage = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">HR Designation</label>
+                  <label className="text-sm font-semibold text-secondary">HR Designation</label>
                   <input
                     type="text"
                     name="hrDesignation"
@@ -1362,7 +1358,7 @@ const HRGenerateLetterPage = () => {
                   />
                 </div>
                 <div className="space-y-2 md:col-span-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Upload HR Signature</label>
+                  <label className="text-sm font-semibold text-secondary">Upload HR Signature</label>
                   <input
                     type="file"
                     accept="image/*"
@@ -1373,31 +1369,31 @@ const HRGenerateLetterPage = () => {
               </div>
             </div>
 
-            <div className="pt-4 flex flex-wrap gap-2">
+            <div className="pt-4 flex w-full flex-nowrap gap-2 overflow-x-auto">
               <button
                 onClick={generatePDF}
-                className="flex items-center gap-1 px-3 py-2 bg-primary text-white font-bold rounded-xl hover:bg-secondary transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-primary px-2 py-2 text-sm font-semibold text-white shadow-lg transition-all hover:bg-secondary hover:shadow-xl hover:-translate-y-0.5 sm:px-2.5"
               >
                 <Eye size={16} /> Generate Letter
               </button>
 
               <button
                 onClick={handleDownload}
-                className="flex items-center gap-1 px-3 py-2 bg-white text-primary border-2 border-primary font-bold rounded-xl hover:bg-gray-50 transition-all shadow-md hover:-translate-y-0.5"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border-2 border-primary bg-white px-2 py-2 text-sm font-semibold text-primary shadow-md transition-all hover:bg-gray-50 hover:-translate-y-0.5 sm:px-2.5"
               >
                 <Download size={16} /> Download PDF
               </button>
 
               <button
                 onClick={handleDownloadWord}
-                className="flex items-center gap-1 px-3 py-2 bg-white text-blue-600 border-2 border-blue-600 font-bold rounded-xl hover:bg-gray-50 transition-all shadow-md hover:-translate-y-0.5"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border-2 border-blue-600 bg-white px-2 py-2 text-sm font-semibold text-blue-600 shadow-md transition-all hover:bg-gray-50 hover:-translate-y-0.5 sm:px-2.5"
               >
                 <Download size={16} /> Download Word
               </button>
 
               <button
                 onClick={openEmailModal}
-                className="flex items-center gap-1 px-3 py-2 bg-green-500 text-white font-bold rounded-xl hover:bg-green-600 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-green-500 px-2 py-2 text-sm font-semibold text-white shadow-lg transition-all hover:bg-green-600 hover:shadow-xl hover:-translate-y-0.5 sm:px-2.5"
               >
                 <Send size={16} /> Send Letter
               </button>
@@ -1458,8 +1454,8 @@ const HRGenerateLetterPage = () => {
 
               <form onSubmit={handleSendEmail} className="space-y-5">
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Select Recipient</label>
-                  <select
+                  <label className="text-sm font-semibold text-secondary">Select Recipient</label>
+                  <AdminSelect
                     value={selectedUserEmail}
                     onChange={(e) => setSelectedUserEmail(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 text-primary text-sm rounded-xl focus:ring-4 focus:ring-primary/10 block p-3 font-medium"
@@ -1468,14 +1464,14 @@ const HRGenerateLetterPage = () => {
                     <option value="">-- Choose User --</option>
                     {users.map(u => (
                       <option key={u._id} value={u.email}>
-                        {u.name} ({u.role}) - {u.email}
+                        {u.name} ({hrSystemRoleLabel(u)}) - {u.email}
                       </option>
                     ))}
-                  </select>
+                  </AdminSelect>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Subject</label>
+                  <label className="text-sm font-semibold text-secondary">Subject</label>
                   <input
                     type="text"
                     value={emailSubject}
@@ -1486,7 +1482,7 @@ const HRGenerateLetterPage = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-secondary uppercase tracking-wider">Body (Optional)</label>
+                  <label className="text-sm font-semibold text-secondary">Body (Optional)</label>
                   <textarea
                     rows="3"
                     value={emailBody}

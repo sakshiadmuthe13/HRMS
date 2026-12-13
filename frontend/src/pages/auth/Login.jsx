@@ -1,160 +1,142 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { Lock, User, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { motion as Motion, AnimatePresence } from "framer-motion";
+import {
+  ArrowLeft,
+  BriefcaseBusiness,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  Star,
+  User,
+  UserRound,
+} from "lucide-react";
+import { useNotifications } from "../../contexts/NotificationContext";
+import { getDashboardRoute } from "../../utils/roleRouting";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
-/* ─── Role colour map ─────────────────────────────────── */
+/* ─── Role display map ────────────────────────────────── */
 const ROLE_CONFIG = {
   admin: {
     label: "Admin",
-    bg: "bg-[#12637E]",
-    text: "text-white",
-    ring: "ring-[#12637E]/30",
-    icon: "🛡️",
+    icon: ShieldCheck,
+  },
+  manager: {
+    label: "Manager",
+    icon: BriefcaseBusiness,
   },
   employee: {
     label: "Employee",
-    bg: "bg-[#1A9DC2]",
-    text: "text-white",
-    ring: "ring-[#1A9DC2]/30",
-    icon: "👤",
+    icon: UserRound,
   },
   hr: {
     label: "HR Manager",
-    bg: "bg-purple-600",
-    text: "text-white",
-    ring: "ring-purple-300",
-    icon: "🏢",
+    icon: Building2,
   },
   leader: {
     label: "Project Leader",
-    bg: "bg-amber-500",
-    text: "text-white",
-    ring: "ring-amber-300",
-    icon: "⭐",
+    icon: Star,
   },
 };
 
-/* ─── Animated green-tick SVG ─────────────────────────── */
-const GreenTick = () => (
-  <div className="relative flex items-center justify-center">
-    {/* Pulsing ring */}
-    <span className="absolute w-28 h-28 rounded-full bg-green-100 animate-ping opacity-30" />
-    <span className="absolute w-24 h-24 rounded-full bg-green-50" />
-
-    {/* Circle + checkmark */}
-    <motion.div
-      initial={{ scale: 0 }}
-      animate={{ scale: 1 }}
-      transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.15 }}
-      className="relative w-20 h-20 rounded-full bg-gradient-to-br from-green-400 to-emerald-600 flex items-center justify-center shadow-xl shadow-green-400/40"
-    >
-      <motion.svg
-        viewBox="0 0 52 52"
-        className="w-10 h-10"
-        fill="none"
-        stroke="white"
-        strokeWidth={4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <motion.path
-          d="M14 27 L22 35 L38 17"
-          initial={{ pathLength: 0 }}
-          animate={{ pathLength: 1 }}
-          transition={{ duration: 0.4, delay: 0.4, ease: "easeOut" }}
-        />
-      </motion.svg>
-    </motion.div>
-  </div>
-);
+const formatRoleLabel = (role) =>
+  String(role || "")
+    .trim()
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 /* ─── Success Popup Overlay ───────────────────────────── */
 const LoginSuccessPopup = ({ name, role }) => {
-  const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.employee;
+  const cfg = ROLE_CONFIG[String(role || "").toLowerCase()];
+  const RoleIcon = cfg?.icon || UserRound;
+  const roleLabel = cfg?.label || formatRoleLabel(role);
 
   return (
-    <motion.div
+    <Motion.div
       key="success-overlay"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.25 }}
-      className="fixed inset-0 z-[999] flex items-center justify-center"
-      style={{ backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", backgroundColor: "rgba(249,250,251,0.75)" }}
+      className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6"
+      style={{ backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)", backgroundColor: "rgba(15,23,42,0.24)" }}
     >
-      <motion.div
-        initial={{ scale: 0.85, opacity: 0, y: 30 }}
+      <Motion.div
+        initial={{ scale: 0.96, opacity: 0, y: 12 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.9, opacity: 0, y: -20 }}
-        transition={{ type: "spring", stiffness: 280, damping: 24, delay: 0.05 }}
-        className="relative bg-white rounded-[2.5rem] shadow-[0_30px_80px_rgba(0,0,0,0.12)] border border-gray-100 px-12 py-12 flex flex-col items-center gap-6 max-w-sm w-full mx-4 overflow-hidden"
+        exit={{ scale: 0.98, opacity: 0, y: 6 }}
+        transition={{ duration: 0.28, ease: "easeOut", delay: 0.04 }}
+        className="relative flex max-h-[calc(100vh-2rem)] w-full max-w-[380px] flex-col items-center gap-5 overflow-y-auto rounded-3xl border border-slate-200 bg-white px-7 py-8 shadow-[0_24px_64px_rgba(15,23,42,0.18)] sm:px-9 sm:py-9"
       >
-        {/* top accent bar */}
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-green-400 via-emerald-500 to-teal-500 rounded-t-[2.5rem]" />
+        <div className="absolute inset-x-8 top-0 h-[3px] rounded-b-full bg-[#12637E]" />
 
-        {/* decorative blobs */}
-        <div className="absolute -top-12 -right-12 w-36 h-36 bg-green-50 rounded-full opacity-60 pointer-events-none" />
-        <div className="absolute -bottom-10 -left-10 w-28 h-28 bg-emerald-50 rounded-full opacity-60 pointer-events-none" />
+        <Motion.div
+          initial={{ scale: 0.88, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.32, ease: "easeOut", delay: 0.12 }}
+          className="flex h-16 w-16 items-center justify-center rounded-full border border-[#D9EBF0] bg-[#EAF5F7]"
+        >
+          <CheckCircle2 className="h-9 w-9 text-[#12637E]" strokeWidth={1.9} />
+        </Motion.div>
 
-        <GreenTick />
-
-        <div className="text-center space-y-1.5 relative z-10">
-          <motion.h2
+        <div className="relative z-10 space-y-1.5 text-center">
+          <Motion.h2
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.5 }}
-            className="text-2xl font-black text-gray-900 tracking-tight"
+            className="text-[22px] font-bold tracking-tight text-slate-900 sm:text-2xl"
           >
             Login Successful!
-          </motion.h2>
+          </Motion.h2>
 
-          <motion.p
+          <Motion.p
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.6 }}
-            className="text-base font-bold text-gray-600"
+            className="text-sm font-medium text-slate-600 sm:text-base"
           >
             Welcome back,{" "}
-            <span className="text-[#12637E] font-black">{name}</span>
-          </motion.p>
+            <span className="font-semibold text-[#12637E]">{name}</span>
+          </Motion.p>
         </div>
 
         {/* Role badge */}
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0, scale: 0.8 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.7, type: "spring", stiffness: 200 }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-full ${cfg.bg} ${cfg.text} text-sm font-black tracking-wide shadow-lg ring-4 ${cfg.ring}`}
+          transition={{ delay: 0.7, duration: 0.24, ease: "easeOut" }}
+          className="flex items-center gap-2 rounded-full border border-[#D9EBF0] bg-[#EAF5F7] px-4 py-2 text-sm font-semibold tracking-wide text-[#12637E]"
         >
-          <span className="text-base">{cfg.icon}</span>
-          {cfg.label}
-        </motion.div>
+          <RoleIcon className="h-4 w-4" strokeWidth={2} />
+          {roleLabel}
+        </Motion.div>
 
         {/* Redirect message + progress bar */}
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.85 }}
-          className="flex flex-col items-center gap-3 w-full relative z-10"
+          className="relative z-10 flex w-full flex-col items-center gap-3"
         >
-          <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">
+          <p className="text-center text-[10px] font-semibold tracking-[0.16em] text-slate-500 sm:text-[11px]">
             Redirecting to your dashboard…
           </p>
           {/* animated progress bar */}
-          <div className="w-full h-1 bg-gray-100 rounded-full overflow-hidden">
-            <motion.div
-              className="h-full bg-gradient-to-r from-green-400 to-emerald-500 rounded-full"
+          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100">
+            <Motion.div
+              className="h-full rounded-full bg-[#1A9DC2]"
               initial={{ width: "0%" }}
               animate={{ width: "100%" }}
               transition={{ duration: 1.6, ease: "linear", delay: 0.2 }}
             />
           </div>
-        </motion.div>
-      </motion.div>
-    </motion.div>
+        </Motion.div>
+      </Motion.div>
+    </Motion.div>
   );
 };
 
@@ -166,6 +148,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [successData, setSuccessData] = useState(null); // { name, role }
   const navigate = useNavigate();
+  const { registerUser } = useNotifications();
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -192,17 +175,24 @@ const Login = () => {
       localStorage.setItem("token", data.token);
       localStorage.setItem("role", data.role);
       localStorage.setItem("name", data.name);
+      localStorage.setItem("position", data.position || "");
+      try {
+        [
+          "hrms-active-admin-tab",
+          "hrms-active-manager-tab",
+          "hrms-active-hr-tab",
+          "hrms-active-employee-tab",
+          "hrms-active-leader-tab",
+        ].forEach((key) => window.sessionStorage.removeItem(key));
+      } catch {
+        // The dashboard still opens normally when session storage is unavailable.
+      }
+      registerUser();
 
       // Show success popup first, then navigate
       setSuccessData({ name: data.name, role: data.role });
 
-      const routeMap = {
-        admin: "/admin-dashboard",
-        leader: "/leader-dashboard",
-        employee: "/employee-dashboard",
-        hr: "/hr-dashboard",
-      };
-      const destination = routeMap[data.role] || "/";
+      const destination = getDashboardRoute(data);
 
       setTimeout(() => {
         navigate(destination);
@@ -234,7 +224,7 @@ const Login = () => {
         <div className="absolute top-[-200px] right-[10%] md:right-[15%] w-[300px] h-[300px] rounded-full bg-[#1A9DC2] opacity-10 z-0 pointer-events-none"></div>
         <div className="absolute bottom-[-200px] left-[10%] md:left-[15%] w-[300px] h-[300px] rounded-full bg-[#12637E] opacity-10 z-0 pointer-events-none"></div>
 
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.5 }}
@@ -278,13 +268,13 @@ const Login = () => {
 
             <form onSubmit={handleSubmit} className="space-y-7 w-full max-w-[300px] mx-auto">
               {error && (
-                <motion.div
+                <Motion.div
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="bg-red-50 text-red-500 p-3 rounded-lg text-xs font-bold border border-red-200 text-center"
                 >
                   {error}
-                </motion.div>
+                </Motion.div>
               )}
 
               <div className="relative border-b-[1.5px] border-gray-200 focus-within:border-[#12637E] transition-colors py-2 flex items-center group">
@@ -343,7 +333,7 @@ const Login = () => {
               </Link>
             </div>
           </div>
-        </motion.div>
+        </Motion.div>
       </div>
     </>
   );

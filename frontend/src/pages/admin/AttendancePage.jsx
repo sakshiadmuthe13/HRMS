@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import DatePicker from "../../components/DatePicker";
-import { CalendarCheck, Eye, X, Coffee } from "lucide-react";
+import AdminSelect from "../../components/AdminSelect";
+import { CalendarCheck, Eye, X, Coffee, UserCheck, UserX, CalendarDays } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -42,6 +42,63 @@ const isAdminRow = (row) => {
   return false;
 };
 
+const extractAttendanceCheck = (row, which) => {
+  if (!row) return null;
+  if (row[which]) return row[which];
+  if (row.attendance && row.attendance[which]) return row.attendance[which];
+  if (Array.isArray(row.attendance) && row.attendance.length > 0) {
+    return row.attendance[0]?.[which] || null;
+  }
+  if (row.userAttendance && row.userAttendance[which]) return row.userAttendance[which];
+  if (row.attendanceRecords && Array.isArray(row.attendanceRecords) && row.attendanceRecords[0]) {
+    return row.attendanceRecords[0][which] || null;
+  }
+  return null;
+};
+
+const isPresentAttendance = (row) => {
+  const status = String(row?.status || "");
+  const presentStatuses = [
+    "Present",
+    "Late",
+    "Early Checkout",
+    "Over-time",
+    "Half Day",
+    "Half Day (Approved)",
+    "Half Day (Unapproved)",
+  ];
+  return presentStatuses.includes(status) || Boolean(extractAttendanceCheck(row, "checkIn"));
+};
+
+const getEmployeeName = (row) =>
+  row?.user?.name || (typeof row?.user === "string" ? row.user : "-");
+
+const getEmployeeKey = (row) => {
+  const user = row?.user;
+  return String((user && typeof user === "object" ? user._id : user) || getEmployeeName(row));
+};
+
+const getEmployeeInitials = (name) =>
+  String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "—";
+
+const getAttendanceRole = (row, splitLeadershipRoles = false) => {
+  const role = String(row?.user?.role || row?.role || "").toLowerCase();
+  if (splitLeadershipRoles && ["team_lead", "tech_lead"].includes(role)) {
+    return role === "team_lead" ? "team-lead" : "tech-lead";
+  }
+  return role;
+};
+
+const formatRoleLabel = (role) =>
+  ({ hr: "HR", "team-lead": "Team Lead", "tech-lead": "Tech Lead" }[role]) ||
+  role.charAt(0).toUpperCase() + role.slice(1);
+
 const formatDuration = (mins) => {
   if (!mins) return "0 mins";
   if (mins < 60) return `${mins} mins`;
@@ -50,16 +107,19 @@ const formatDuration = (mins) => {
   return remainingMins > 0 ? `${hrs}h ${remainingMins}m` : `${hrs}h`;
 };
 
-const AttendancePage = () => {
+const AttendancePage = ({ hideSubtitle = false, splitLeadershipRoles = false, initialStatus = "" }) => {
   const role = localStorage.getItem("role") || "admin";
   const isHr = role === "hr";
 
   const getLocalDateDMY = () => {
-    const d = new Date();
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${dd}/${mm}/${yyyy}`;
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.day}/${values.month}/${values.year}`;
   };
 
   const convertDMYtoYMD = (dmy) => {
@@ -69,18 +129,55 @@ const AttendancePage = () => {
     return `${parts[2]}-${parts[1]}-${parts[0]}`;
   };
 
-  const [date, setDate] = useState(getLocalDateDMY());
+  const [date] = useState(getLocalDateDMY());
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [employeeFilter, setEmployeeFilter] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [breakModal, setBreakModal] = useState({ show: false, name: "", breaks: [], total: 0 });
 
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportStartDate, setReportStartDate] = useState(getLocalDateDMY());
-  const [reportEndDate, setReportEndDate] = useState(getLocalDateDMY());
-  const [reportRows, setReportRows] = useState([]);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportError, setReportError] = useState("");
+  const employeeOptions = [...new Map(
+    rows.map((row) => [getEmployeeKey(row), getEmployeeName(row)])
+  )]
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const roleOptions = [...new Set(rows.map((row) => getAttendanceRole(row, splitLeadershipRoles)).filter(Boolean))].sort();
+  const filteredRows = rows.filter((row) =>
+    (!employeeFilter || getEmployeeKey(row) === employeeFilter) &&
+    (!roleFilter || getAttendanceRole(row, splitLeadershipRoles) === roleFilter) &&
+    (!statusFilter ||
+      (statusFilter === "Present"
+        ? isPresentAttendance(row)
+        : String(row.status || "").toLowerCase() === statusFilter.toLowerCase()))
+  );
+
+  useEffect(() => {
+    setStatusFilter(initialStatus || "");
+  }, [initialStatus]);
+
+  const summaryCards = [
+    {
+      label: "Present",
+      value: filteredRows.filter(isPresentAttendance).length,
+      Icon: UserCheck,
+      tone: "green",
+    },
+    {
+      label: "Absent",
+      value: filteredRows.filter((row) => String(row.status || "").toLowerCase() === "absent").length,
+      Icon: UserX,
+      tone: "red",
+    },
+    {
+      label: "On Leave",
+      value: filteredRows.filter((row) => ["leave", "on leave"].includes(String(row.status || "").toLowerCase())).length,
+      Icon: CalendarDays,
+      tone: "amber",
+    },
+  ];
 
   // Helper: normalize/check various possible shapes from the API/db for check times
   const extractCheck = (row, which) => {
@@ -110,6 +207,11 @@ const AttendancePage = () => {
     search();
   }, []);
 
+  useEffect(() => {
+    const intervalId = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
   const search = async () => {
     try {
       setLoading(true);
@@ -128,25 +230,6 @@ const AttendancePage = () => {
     }
   };
 
-  const generateReport = async () => {
-    try {
-      setReportLoading(true);
-      setReportError("");
-      const start = convertDMYtoYMD(reportStartDate);
-      const end = convertDMYtoYMD(reportEndDate);
-      const endpoint = isHr
-        ? `${API_BASE}/hr/manage/presence-report?startDate=${start}&endDate=${end}`
-        : `${API_BASE}/admin/attendance/presence-report?startDate=${start}&endDate=${end}`;
-      const res = await apiGet(endpoint);
-      setReportRows((res || []).filter((row) => !isAdminRow(row)));
-    } catch (err) {
-      console.error("Error generating report:", err);
-      setReportError("Failed to generate report.");
-    } finally {
-      setReportLoading(false);
-    }
-  };
-
   return (
     <div className={`min-h-screen bg-background text-primary animate-fadeIn ${isHr ? "max-w-6xl mx-auto space-y-10" : ""}`}>
       {/* Header */}
@@ -157,35 +240,126 @@ const AttendancePage = () => {
           </div>
           <div>
             <h2 className="text-4xl font-black text-primary tracking-tight mb-2">
-              {isHr ? "Manage Attendance" : "Attendance"}
+              {isHr ? "Employee Attendance" : "Attendance"}
             </h2>
-            <p className="text-secondary font-medium opacity-80">
-              {isHr
-                ? `Track employee and leader presence for ${date}.`
-                : `Track organization presence for ${date}.`}
-            </p>
+            {isHr && (
+              !hideSubtitle && (
+              <p className="text-secondary font-medium opacity-80">
+            {splitLeadershipRoles
+              ? `Track employee, Team Lead, and Tech Lead presence for ${date}.`
+              : `Track employee and leader presence for ${date}.`}
+              </p>
+              )
+            )}
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full lg:w-auto">
-          <button
-            onClick={() => setShowReportModal(true)}
-            className="bg-secondary/10 hover:bg-secondary/20 text-secondary px-6 py-3 rounded-2xl font-bold transition-all duration-300 active:scale-95 whitespace-nowrap"
-          >
-            Calculate Presence
-          </button>
-          <div className="relative w-full sm:w-56">
-            <DatePicker value={date} onChange={setDate} />
+        {!isHr && (
+          <div className="ml-auto w-full shrink-0 sm:w-auto">
+            <div className="admin-hero-datetime-card flex w-full flex-col items-center justify-center rounded-xl border px-4 py-2.5 text-center sm:w-auto">
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-text-secondary">
+                <CalendarDays size={13} className="shrink-0 text-primary" aria-hidden="true" />
+                <time dateTime={currentTime.toISOString()}>
+                  {currentTime.toLocaleDateString("en-GB", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    timeZone: "Asia/Kolkata",
+                  })}
+                </time>
+              </div>
+              <time
+                className="mt-0.5 whitespace-nowrap text-lg font-extrabold leading-tight tracking-tight text-primary tabular-nums sm:text-xl"
+                dateTime={currentTime.toISOString()}
+              >
+                {currentTime.toLocaleTimeString("en-US", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: true,
+                  timeZone: "Asia/Kolkata",
+                })}
+              </time>
+            </div>
           </div>
-
-          <button
-            onClick={search}
-            className="bg-primary hover:bg-secondary text-white px-8 py-3 rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all duration-300 active:scale-95"
-          >
-            Search
-          </button>
-        </div>
+        )}
       </div>
+
+      {!isHr && (
+        <div className="mb-6 grid grid-cols-1 gap-4 sm:max-w-3xl sm:grid-cols-3">
+          <label className="flex flex-col gap-2 text-xs font-bold uppercase tracking-wider text-secondary">
+            Employee
+            <AdminSelect
+              value={employeeFilter}
+              onChange={(event) => setEmployeeFilter(event.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium normal-case tracking-normal text-primary outline-none focus:border-primary"
+            >
+              <option value="">All Employees</option>
+              {employeeOptions.map((employee) => (
+                <option key={employee.value} value={employee.value}>{employee.label}</option>
+              ))}
+            </AdminSelect>
+          </label>
+          <label className="flex flex-col gap-2 text-xs font-bold uppercase tracking-wider text-secondary">
+            Role
+            <AdminSelect
+              value={roleFilter}
+              onChange={(event) => setRoleFilter(event.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium normal-case tracking-normal text-primary outline-none focus:border-primary"
+            >
+              <option value="">All Roles</option>
+              {roleOptions.map((roleOption) => (
+                <option key={roleOption} value={roleOption}>{formatRoleLabel(roleOption)}</option>
+              ))}
+            </AdminSelect>
+          </label>
+          <label className="flex flex-col gap-2 text-xs font-bold uppercase tracking-wider text-secondary">
+            Status
+            <AdminSelect
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium normal-case tracking-normal text-primary outline-none focus:border-primary"
+            >
+              <option value="">All Statuses</option>
+              <option value="Present">Present</option>
+              <option value="Absent">Absent</option>
+              <option value="Leave">On Leave</option>
+            </AdminSelect>
+          </label>
+        </div>
+      )}
+
+      <section aria-label="Attendance summary" className="mb-6 grid grid-cols-1 gap-4 sm:max-w-3xl sm:grid-cols-3">
+        {summaryCards.map(({ label, value, Icon, tone }) => {
+          const toneClasses = {
+            slate: "bg-slate-100 text-slate-600",
+            green: "bg-emerald-50 text-emerald-700",
+            red: "bg-rose-50 text-rose-700",
+            amber: "bg-amber-50 text-amber-700",
+          };
+          const iconColor = toneClasses[tone].split(" ").pop();
+
+          return (
+            <article key={label} className="relative flex min-h-[128px] flex-col justify-between gap-2 overflow-hidden rounded-2xl border border-border bg-surface px-4 py-3 shadow-sm transition-shadow duration-200 hover:shadow-md">
+              <svg
+                className="pointer-events-none absolute bottom-0 right-0 h-12 w-24 select-none"
+                viewBox="0 0 120 60"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path d="M18,60 C55,54 78,24 120,8 L120,60 Z" fill="#1A9DC2" fillOpacity="0.15" />
+              </svg>
+              <div className="relative z-10 flex h-9 w-9 items-center justify-center rounded-xl admin-teal-badge">
+                {React.createElement(Icon, { size: 18, className: iconColor, "aria-hidden": true })}
+              </div>
+              <div className="relative z-10 space-y-1">
+                <p className="text-2xl font-extrabold leading-none tracking-tight text-text tabular-nums sm:text-[26px]">{value}</p>
+                <p className="truncate text-[13px] font-semibold text-text-secondary">{label}</p>
+              </div>
+            </article>
+          );
+        })}
+      </section>
 
       {/* Error message */}
       {error && (
@@ -195,50 +369,61 @@ const AttendancePage = () => {
       )}
 
       {/* Table Section */}
-      <div className="bg-white rounded-[2rem] shadow-xl shadow-primary/5 border border-gray-200 overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.04]">
         {loading ? (
-          <div className="p-20 text-center text-secondary font-bold animate-pulse">
+          <div className="flex min-h-[360px] items-center justify-center p-10 text-center font-semibold text-slate-500 animate-pulse">
             Retrieving attendance logs...
           </div>
-        ) : rows.length === 0 ? (
-          <div className="p-20 text-center text-secondary font-medium">
-            No attendance records found for this date.
+        ) : filteredRows.length === 0 ? (
+          <div className="flex min-h-[360px] items-center justify-center p-10 text-center font-medium text-slate-500">
+            {rows.length === 0
+              ? "No attendance records found for this date."
+              : "No employees match the selected filters."}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="h-[calc(100vh-390px)] min-h-[360px] overflow-auto overscroll-contain">
+            <table className="w-full min-w-[980px] table-auto border-separate border-spacing-0 text-left">
               <thead>
-                <tr className="bg-gray-50/50 border-b border-gray-200">
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">
+                <tr className="border-b border-slate-200 bg-slate-50">
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">
                     {isHr ? "Name" : "Employee"}
                   </th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Role</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Check In</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Check Out</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Break Time</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Working Time</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Status</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Role</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Check In</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Check Out</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Break Time</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Working Time</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
-                {rows.map((r, i) => (
-                  <tr key={r._id || r.user?._id || i} className="hover:bg-primary/5 transition-colors group">
-                    <td className="p-5">
-                      <div className="font-bold text-primary">{r.user?.name || (typeof r.user === "string" ? r.user : "-")}</div>
-                      {r.user?.position && <div className="text-[10px] text-secondary">{r.user.position}</div>}
+              <tbody className="divide-y divide-slate-100">
+                {filteredRows.map((r, i) => (
+                  <tr key={r._id || r.user?._id || i} className="group transition-colors duration-150 hover:bg-slate-50/80">
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-teal-100 bg-teal-50 text-sm font-bold text-teal-800" aria-hidden="true">
+                          {getEmployeeInitials(getEmployeeName(r))}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-slate-900">{getEmployeeName(r)}</div>
+                          {r.user?.position && <div className="mt-0.5 truncate text-xs text-slate-500">{r.user.position}</div>}
+                        </div>
+                      </div>
                     </td>
-                    <td className="p-5">
-                      <span className="px-3 py-1 bg-gray-50 text-secondary rounded-full text-xs font-bold uppercase tracking-wider">
-                        {r.user?.role || "-"}
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex rounded-full border border-teal-100 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800">
+                        {splitLeadershipRoles && ["team_lead", "tech_lead"].includes(r.user?.role)
+                          ? r.user.role === "team_lead" ? "Team Lead" : "Tech Lead"
+                          : r.user?.role || "-"}
                       </span>
                     </td>
-                    <td className="p-5 font-medium text-primary">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-sm font-medium text-slate-700">
                       {formatTime(extractCheck(r, "checkIn"))}
                     </td>
-                    <td className="p-5 font-medium text-primary">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-sm font-medium text-slate-700">
                       {formatTime(extractCheck(r, "checkOut"))}
                     </td>
-                    <td className="p-5 font-medium text-primary">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-sm font-medium text-slate-700">
                       <div className="flex items-center gap-2">
                         <span>{formatDuration(r.total_break_minutes)}</span>
                         {r.breaks && r.breaks.length > 0 && (
@@ -257,10 +442,10 @@ const AttendancePage = () => {
                         )}
                       </div>
                     </td>
-                    <td className="p-5 font-medium text-primary">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-sm font-medium text-slate-700">
                       {formatDuration(r.total_working_minutes)}
                     </td>
-                    <td className="p-5">
+                    <td className="whitespace-nowrap px-4 py-3.5">
                       {(() => {
                         const rawStatus = r.status;
                         const ci = extractCheck(r, "checkIn");
@@ -269,17 +454,18 @@ const AttendancePage = () => {
                         const label = isOvertime ? "Over-time" : rawStatus;
                         
                         const colorMap = {
-                          "Present": "bg-green-50 text-green-600 border-green-200",
-                          "Leave": "bg-amber-50 text-amber-600 border-amber-200",
-                          "Holiday": "bg-cyan-50 text-[#1A9DC2] border-cyan-200",
-                          "Absent": "bg-red-50 text-red-500 border-red-200",
-                          "Over-time": "bg-primary/10 text-[#1A9DC2] border-primary/20"
+                          "Present": "bg-emerald-50 text-emerald-700 border-emerald-200",
+                          "Leave": "bg-amber-50 text-amber-700 border-amber-200",
+                          "On Leave": "bg-amber-50 text-amber-700 border-amber-200",
+                          "Holiday": "bg-cyan-50 text-cyan-700 border-cyan-200",
+                          "Absent": "bg-rose-50 text-rose-700 border-rose-200",
+                          "Over-time": "bg-teal-50 text-teal-800 border-teal-200"
                         };
 
-                        const cls = colorMap[label] || "bg-gray-50 text-gray-500 border-gray-200";
+                        const cls = colorMap[label] || "bg-slate-50 text-slate-600 border-slate-200";
 
                         return (
-                          <span className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest border ${cls}`} title={r.holidayDescription || ""}>
+                          <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${cls}`} title={r.holidayDescription || ""}>
                             {label}
                           </span>
                         );
@@ -292,71 +478,6 @@ const AttendancePage = () => {
           </div>
         )}
       </div>
-
-      {/* Presence Report Modal */}
-      {showReportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-              <h3 className="text-2xl font-black text-primary">Calculate Presence & Salary Deductions</h3>
-              <button onClick={() => setShowReportModal(false)} className="text-gray-400 hover:text-red-500 transition-colors">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-              </button>
-            </div>
-            
-            <div className="p-6 flex flex-col sm:flex-row gap-4 items-end border-b border-gray-100">
-               <div>
-                  <label className="block text-sm font-bold text-secondary mb-2">From Date</label>
-                  <div className="w-48"><DatePicker value={reportStartDate} onChange={setReportStartDate} /></div>
-               </div>
-               <div>
-                  <label className="block text-sm font-bold text-secondary mb-2">To Date</label>
-                  <div className="w-48"><DatePicker value={reportEndDate} onChange={setReportEndDate} /></div>
-               </div>
-               <button
-                  onClick={generateReport}
-                  className="bg-primary hover:bg-secondary text-white px-8 py-3 rounded-2xl font-bold shadow-lg transition-all active:scale-95"
-                  disabled={reportLoading}
-               >
-                  {reportLoading ? "Generating..." : "Generate Report"}
-               </button>
-            </div>
-            
-            <div className="flex-1 overflow-auto p-6 bg-gray-50/30">
-               {reportError && <div className="text-red-500 font-bold mb-4">{reportError}</div>}
-               
-               {reportRows.length > 0 ? (
-                 <table className="w-full text-left border-collapse bg-white rounded-2xl overflow-hidden shadow-sm">
-                   <thead>
-                     <tr className="bg-primary/5 border-b border-primary/10">
-                       <th className="p-4 font-bold text-secondary text-xs uppercase">Employee</th>
-                       <th className="p-4 font-bold text-secondary text-xs uppercase">Total Req.</th>
-                       <th className="p-4 font-bold text-secondary text-xs uppercase">Completed</th>
-                       <th className="p-4 font-bold text-secondary text-xs uppercase text-red-500">Missed</th>
-                       <th className="p-4 font-bold text-secondary text-xs uppercase">Absent</th>
-                       <th className="p-4 font-bold text-secondary text-xs uppercase text-right">Deduction (Rs)</th>
-                     </tr>
-                   </thead>
-                   <tbody className="divide-y divide-gray-50">
-                     {reportRows.map(row => (
-                       <tr key={row.user._id} className="hover:bg-gray-50/50">
-                         <td className="p-4 font-bold text-primary">{row.user.name}</td>
-                         <td className="p-4 text-sm font-medium">{formatDuration(row.totalRequiredMinutes)}</td>
-                         <td className="p-4 text-sm font-medium text-green-600">{formatDuration(row.totalCompletedMinutes)}</td>
-                         <td className="p-4 text-sm font-black text-red-500">{formatDuration(row.totalMissedMinutes)}</td>
-                         <td className="p-4 text-sm font-medium">{formatDuration(row.totalAbsentMinutes)}</td>
-                         <td className="p-4 text-sm font-black text-red-600 text-right">₹{row.salaryDeduction}</td>
-                       </tr>
-                     ))}
-                   </tbody>
-                 </table>
-               ) : (
-                 !reportLoading && <div className="text-center text-gray-400 font-medium py-10">Select a date range and click Generate Report.</div>
-               )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── Break History Modal ── */}
       {breakModal.show && (

@@ -24,7 +24,11 @@ const addDismissedId = (id) => {
   }
 };
 
-const NotificationDropdown = ({ showText = true, positionClasses = "md:left-64 md:bottom-24" }) => {
+const NotificationDropdown = ({
+  showText = true,
+  positionClasses = "md:left-64 md:bottom-24",
+  onNotificationClick,
+}) => {
   const { notifications, unreadCount, markAsRead, markAllAsRead, isConnected } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -43,6 +47,14 @@ const NotificationDropdown = ({ showText = true, positionClasses = "md:left-64 m
     }
     setToastNotification(null);
   }, []);
+
+  const handleNotificationClick = (notification) => {
+    if (!notification.readStatus) {
+      markAsRead(notification._id);
+    }
+    setIsOpen(false);
+    onNotificationClick?.(notification);
+  };
 
   // Show toast notification when new notification arrives
   useEffect(() => {
@@ -107,28 +119,40 @@ const NotificationDropdown = ({ showText = true, positionClasses = "md:left-64 m
 
   // Positioning handled via responsive Tailwind utility classes
 
-  // Toast notification component (auto-dismisses in 5s, does NOT mark as read)
+  // Toast notifications can be opened or dismissed before they auto-hide.
   const toastComponent = toastNotification ? (
     <div
       className="fixed top-20 right-5 bg-white border-l-4 border-l-blue-500 rounded-lg shadow-2xl animate-slide-in-right overflow-hidden"
       style={{ zIndex: 999999, maxWidth: "350px" }}
     >
       <div className="p-4 flex items-start gap-3">
-        <Bell className="text-[#1A9DC2] flex-shrink-0 mt-1" size={20} />
-        <div className="flex-1">
-          <p className="text-sm font-semibold text-gray-900 mb-1">
-            New Notification
-          </p>
-          <p className="text-sm text-gray-500">{toastNotification.message}</p>
-          <p className="text-xs text-gray-500 mt-2">
-            {new Date(toastNotification.timestamp).toLocaleString()}
-          </p>
-          <p className="text-[10px] text-gray-400 mt-1 italic">
-            Open notification panel to view &amp; mark as read
-          </p>
-        </div>
         <button
-          onClick={dismissToast}
+          type="button"
+          className="flex flex-1 min-w-0 items-start gap-3 text-left"
+          onClick={() => {
+            handleNotificationClick(toastNotification);
+            dismissToast();
+          }}
+          aria-label={`Open notification: ${toastNotification.message}`}
+        >
+          <Bell className="text-[#1A9DC2] flex-shrink-0 mt-1" size={20} />
+          <span className="flex-1">
+            <span className="block text-sm font-semibold text-gray-900 mb-1">
+              New Notification
+            </span>
+            <span className="block text-sm text-gray-500">{toastNotification.message}</span>
+            <span className="block text-xs text-gray-500 mt-2">
+              {new Date(toastNotification.timestamp).toLocaleString()}
+            </span>
+            <span className="block text-[10px] text-gray-400 mt-1 italic">Click to open related page</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            dismissToast();
+          }}
           className="text-gray-400 hover:text-gray-600 flex-shrink-0 transition-colors"
           aria-label="Dismiss notification"
         >
@@ -212,8 +236,14 @@ const NotificationDropdown = ({ showText = true, positionClasses = "md:left-64 m
               key={notification._id}
               className={`px-6 py-4 border-b border-gray-50 hover:bg-gray-50/70 transition-all duration-200 cursor-pointer flex gap-4 items-start ${!notification.readStatus ? "bg-primary/5" : ""
                 }`}
-              onClick={() => {
-                markAsRead(notification._id);
+              role="button"
+              tabIndex={0}
+              onClick={() => handleNotificationClick(notification)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  handleNotificationClick(notification);
+                }
               }}
             >
               <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${!notification.readStatus ? "bg-primary/10 text-primary" : "bg-gray-50 text-gray-400"

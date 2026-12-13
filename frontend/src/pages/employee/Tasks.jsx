@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ListTodo, CheckCircle2, Clock, PlayCircle, AlertCircle, ArrowRight, UserCheck, Layout, CheckCircle, Paperclip, Link, ExternalLink } from "lucide-react";
+import { motion as Motion, AnimatePresence } from "framer-motion";
+import AdminSelect from "../../components/AdminSelect";
+import { CheckCircle2, Clock, PlayCircle, AlertCircle, ArrowRight, UserCheck, Layout, CheckCircle, Paperclip, Link, ExternalLink } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -15,7 +16,7 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -70,45 +71,55 @@ export default function EmployeeTasksPage() {
 
   return (
     <div className="animate-fadeIn max-w-7xl mx-auto space-y-12 pb-20">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary shrink-0">
-            <ListTodo size={28} />
-          </div>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 lg:gap-0">
+        <div className="flex flex-col items-start gap-2">
           <div>
             <h2 className="text-3xl font-black text-primary tracking-tight">My Tasks</h2>
-            <p className="text-xs font-bold text-secondary/60 uppercase tracking-widest mt-1">Personal Worklog & Stage Directives</p>
           </div>
         </div>
       </div>
 
-      <div className="bg-white rounded-[3rem] shadow-2xl border border-gray-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-gray-50/50">
+      <div className="bg-surface rounded-2xl shadow-sm border border-border overflow-hidden">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full table-fixed border-collapse text-left">
+            <thead className="bg-background/70 border-b border-border">
               <tr>
-                <th className="p-6 text-[10px] font-black text-secondary uppercase tracking-widest">Project Assignment</th>
-                <th className="p-6 text-[10px] font-black text-secondary uppercase tracking-widest">Origin</th>
-                <th className="p-6 text-[10px] font-black text-secondary uppercase tracking-widest">State</th>
-                <th className="p-6 text-[10px] font-black text-secondary uppercase tracking-widest">Fulfillment</th>
-                <th className="p-6 text-[10px] font-black text-secondary uppercase tracking-widest text-right">Commitment / Stage</th>
+                <th className="w-[30%] px-4 py-3 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                  Project Assignment
+                </th>
+                <th className="w-[16%] px-4 py-3 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                  Origin
+                </th>
+                <th className="w-[12%] px-4 py-3 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                  State
+                </th>
+                <th className="w-[14%] px-4 py-3 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                  Fulfillment
+                </th>
+                <th className="w-[28%] px-4 py-3 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                  Commitment / Stage
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {tasks.length ? tasks.map((t, i) => (
-                <motion.tr 
+                <Motion.tr
                   key={t._id} 
                   initial={{ opacity: 0, x: -10 }} 
                   animate={{ opacity: 1, x: 0 }} 
                   transition={{ delay: i * 0.05 }}
                   className="transition-colors group hover:bg-gray-50/60 cursor-pointer"
                 >
-                  <td className="p-6" onClick={() => setSelectedTaskDetails(t)}>
+                  <td className="w-[30%] px-4 py-3.5 text-left align-middle" onClick={() => setSelectedTaskDetails(t)}>
                     <div className="flex items-center gap-3">
-                      <div className="p-2 bg-primary/5 rounded-xl text-primary group-hover:bg-primary group-hover:text-white transition-all"><Layout size={16} /></div>
-                      <div>
-                        <div className="text-sm font-black text-primary tracking-tight">{t.project?.name || "Independent Task"}</div>
-                        <div className="text-[10px] font-bold text-secondary/50 truncate max-w-[200px]">{t.description}</div>
+                      <div className="p-2 bg-primary/5 rounded-xl text-primary group-hover:bg-primary group-hover:text-white transition-all shrink-0">
+                        <Layout size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-black text-primary tracking-tight">{t.project?.name || "Independent Task"}</div>
+                        <div className="line-clamp-2" title={t.description || ""}>
+                          <span className="text-[11px] font-bold text-text-secondary/60 truncate">{t.description}</span>
+                        </div>
                         {t.referenceUrl && (
                           <div className="mt-1.5 flex items-center gap-1.5 bg-blue-50 border border-blue-100 rounded-lg p-1.5 max-w-max" onClick={(e) => e.stopPropagation()}>
                             <Link size={10} className="text-blue-600" />
@@ -133,16 +144,18 @@ export default function EmployeeTasksPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="p-6" onClick={() => setSelectedTaskDetails(t)}>
+                  <td className="w-[16%] px-4 py-3.5 text-left align-middle" onClick={() => setSelectedTaskDetails(t)}>
                     <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-lg bg-secondary/10 flex items-center justify-center text-[10px] font-black text-secondary uppercase">{t.assignedBy?.name?.slice(0, 2) || "AD"}</div>
-                      <span className="text-[10px] font-black text-secondary uppercase tracking-tighter">{t.assignedBy?.name || "System Admin"}</span>
+                      <div className="w-6 h-6 rounded-lg bg-secondary/10 flex items-center justify-center shrink-0 text-[10px] font-black text-secondary uppercase">
+                        {t.assignedBy?.name?.slice(0, 2) || "AD"}
+                      </div>
+                      <span className="text-[11px] font-bold text-text-secondary uppercase tracking-tighter">{t.assignedBy?.name || "System Admin"}</span>
                     </div>
                   </td>
-                  <td className="p-6" onClick={() => setSelectedTaskDetails(t)}>
-                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${
-                      t.status === 'Completed' ? 'bg-green-50 text-green-600 border-green-200' :
-                      t.status === 'In Progress' ? 'bg-blue-50 text-blue-600 border-blue-200' :
+                  <td className="w-[12%] px-4 py-3.5 text-left align-middle" onClick={() => setSelectedTaskDetails(t)}>
+                    <span className={`inline-flex items-center rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
+                      t.status === 'Completed' ? 'bg-[#E6F4F7] text-[#12637E] border-[#12637E]/30' :
+                      t.status === 'In Progress' ? 'bg-[#E6F4F7] text-[#1A9DC2] border-[#1A9DC2]/30' :
                       t.status === 'R&D' ? 'bg-purple-50 text-purple-600 border-purple-200' :
                       t.status === 'Development' ? 'bg-indigo-50 text-indigo-600 border-indigo-200' :
                       t.status === 'Under Testing' ? 'bg-amber-50 text-amber-600 border-amber-200' :
@@ -151,17 +164,17 @@ export default function EmployeeTasksPage() {
                       {t.status}
                     </span>
                   </td>
-                  <td className="p-6" onClick={() => setSelectedTaskDetails(t)}>
-                    <div className="flex items-center gap-2 text-[10px] font-black text-secondary/40 uppercase tracking-tighter">
+                  <td className="w-[14%] px-4 py-3.5 text-left align-middle" onClick={() => setSelectedTaskDetails(t)}>
+                    <div className="flex items-center gap-2 text-[11px] font-bold text-secondary/50 uppercase tracking-tighter">
                       {getCompletionStatus(t) === 'On Time' ? <CheckCircle2 size={12} className="text-green-600" /> : <Clock size={12} />}
                       {getCompletionStatus(t)}
                     </div>
                   </td>
-                  <td className="p-6 text-right" onClick={(e) => e.stopPropagation()}>
-                    <select
+                  <td className="w-[28%] px-4 py-3.5 text-left align-middle" onClick={(e) => e.stopPropagation()}>
+                    <AdminSelect
                       value={t.status}
                       onChange={(e) => handleStatusChange(t._id, e.target.value)}
-                      className="bg-gray-50 border border-gray-200 text-[10px] font-black text-primary uppercase tracking-widest p-2 rounded-xl outline-none focus:ring-4 focus:ring-primary/10 transition-all cursor-pointer"
+                      className="w-full"
                     >
                       <option value="Pending">Hold (Pending)</option>
                       <option value="R&D">R&D (Research)</option>
@@ -169,11 +182,17 @@ export default function EmployeeTasksPage() {
                       <option value="Under Testing">Under Testing</option>
                       <option value="In Progress">Execute (In Progress)</option>
                       <option value="Completed">Finalize (Completed)</option>
-                    </select>
+                    </AdminSelect>
                   </td>
-                </motion.tr>
+                </Motion.tr>
               )) : (
-                <tr><td colSpan="5" className="p-20 text-center text-secondary/30 font-bold italic">No directives assigned for this period</td></tr>
+                <tr>
+                  <td colSpan="5" className="px-4 py-3 text-center text-sm text-text-secondary">
+                    <div className="flex min-h-16 items-center justify-center">
+                      No directives assigned for this period
+                    </div>
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -184,14 +203,14 @@ export default function EmployeeTasksPage() {
       <AnimatePresence>
         {selectedTaskDetails && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
               onClick={() => setSelectedTaskDetails(null)}
             />
-            <motion.div
+            <Motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
@@ -329,7 +348,7 @@ export default function EmployeeTasksPage() {
                   Close
                 </button>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -337,8 +356,8 @@ export default function EmployeeTasksPage() {
       <AnimatePresence>
         {message && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/20 backdrop-blur-md" />
-            <motion.div 
+            <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/20 backdrop-blur-md" />
+            <Motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               className="relative bg-white w-full max-w-sm p-10 rounded-[3rem] shadow-2xl text-center border border-gray-200"
             >
@@ -348,7 +367,7 @@ export default function EmployeeTasksPage() {
               <h4 className="text-xl font-black text-primary tracking-tight mb-2 uppercase">Status Synced</h4>
               <p className="text-secondary font-bold text-sm leading-relaxed mb-8 opacity-70">{message}</p>
               <button onClick={() => setMessage("")} className="w-full py-4 bg-primary text-white font-black rounded-2xl shadow-xl shadow-primary/20 active:scale-95 transition-all">CONFIRM</button>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -356,11 +375,11 @@ export default function EmployeeTasksPage() {
       <AnimatePresence>
         {completionModal.isOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/20 backdrop-blur-md" onClick={() => {
+            <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/20 backdrop-blur-md" onClick={() => {
               setCompletionModal({ isOpen: false, taskId: null, status: null });
               fetchMyTasks();
             }} />
-            <motion.div 
+            <Motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               className="relative bg-white w-full max-w-md p-10 rounded-[3rem] shadow-2xl border border-gray-200"
             >
@@ -395,7 +414,7 @@ export default function EmployeeTasksPage() {
                   }} className="flex-1 py-4 bg-primary text-white font-black rounded-2xl shadow-xl shadow-primary/20 active:scale-95 transition-all uppercase text-xs">SUBMIT</button>
                 </div>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>

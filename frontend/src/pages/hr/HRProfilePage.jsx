@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useCallback, useState, useEffect } from "react";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-toastify";
 import { User, Upload, CheckCircle2, XCircle, Eye, Download, Phone, MapPin, Briefcase, Calendar as CalendarIcon, ShieldCheck, Mail, Building, Landmark, MoreHorizontal, FileText, Camera, ArrowRight } from "lucide-react";
 import DatePicker from "../../components/DatePicker";
+import AdminSelect from "../../components/AdminSelect";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -17,7 +18,7 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -43,7 +44,7 @@ const formatDateDMY = (date) => {
   return `${day}/${month}/${year}`;
 };
 
-const HRProfilePage = () => {
+const HRProfilePage = ({ profileApiPrefix = "/hr/profile" }) => {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -75,11 +76,9 @@ const HRProfilePage = () => {
     cv: "Professional CV",
   };
 
-  useEffect(() => { fetchProfile(); }, []);
-
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
-      const response = await apiGet("/hr/profile");
+      const response = await apiGet(profileApiPrefix);
       setProfile(response);
       setFormData({
         employeeId: response.employeeId || (response._id ? `QT-${response._id.toString().slice(-6).toUpperCase()}` : ""),
@@ -94,9 +93,11 @@ const HRProfilePage = () => {
         isMarried: !!response.isMarried,
         marriageAnniversary: response.marriageAnniversary ? formatDateDMY(response.marriageAnniversary) : "",
       });
-    } catch (error) { toast.error("Failed to fetch profile"); }
+    } catch { toast.error("Failed to fetch profile"); }
     finally { setLoading(false); }
-  };
+  }, [profileApiPrefix]);
+
+  useEffect(() => { fetchProfile(); }, [fetchProfile]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -127,7 +128,7 @@ const HRProfilePage = () => {
 
     try {
       const token = localStorage.getItem("token") || sessionStorage.getItem("token");
-      const res = await fetch(`${API_BASE}/hr/profile`, {
+      const res = await fetch(`${API_BASE}${profileApiPrefix}`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}` },
         body: data,
@@ -138,46 +139,28 @@ const HRProfilePage = () => {
         setProfile(result.user);
         setFiles(Object.keys(files).reduce((acc, k) => ({ ...acc, [k]: null }), {}));
       } else { toast.error(result.message); }
-    } catch (error) { toast.error("Update failed"); }
+    } catch { toast.error("Update failed"); }
     finally { setUploading(false); }
   };
 
   if (loading) return (
     <div className="flex justify-center items-center h-screen">
-      <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-12 h-12 border-4 border-primary/10 border-t-primary rounded-full" />
+      <Motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-12 h-12 border-4 border-primary/10 border-t-primary rounded-full" />
     </div>
   );
 
   return (
-    <div className="animate-fadeIn max-w-7xl mx-auto space-y-6 pb-20 px-4 md:px-0">
-      {/* Banner / Cover & Profile Header Card */}
-      <div className="relative rounded-3xl overflow-hidden bg-white border border-gray-150 shadow-md mb-8 transition-all duration-300 hover:shadow-lg">
-        {/* Decorative Cover Background */}
-        <div className="h-44 md:h-52 bg-gradient-to-r from-[#0c4052] via-[#12637E] to-[#1d82a1] relative overflow-hidden">
-          {/* Technical Grid Pattern Overlay */}
-          <svg className="absolute inset-0 w-full h-full opacity-[0.08]" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
-            <defs>
-              <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="white" strokeWidth="1" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-          </svg>
-          
-          {/* Subtle Glowing Abstract Shapes */}
-          <div className="absolute -top-20 -left-20 w-72 h-72 bg-cyan-400/20 rounded-full blur-3xl animate-pulse" style={{ animationDuration: "6s" }}></div>
-          <div className="absolute top-10 right-20 w-60 h-60 bg-teal-300/10 rounded-full blur-2xl"></div>
-          <div className="absolute -bottom-10 right-1/4 w-80 h-40 bg-blue-500/10 rounded-full blur-3xl"></div>
-          
-          {/* Premium diagonal decorative element */}
-          <div className="absolute right-0 bottom-0 top-0 w-1/3 bg-gradient-to-l from-white/5 to-transparent transform -skew-x-12"></div>
-        </div>
+    <div className="animate-fadeIn max-w-7xl mx-auto space-y-6 pb-16 px-4 md:px-0">
+      {/* Compact Profile Header Card */}
+      <div className="relative rounded-2xl overflow-hidden bg-white border border-gray-200 shadow-sm mb-6 transition-all duration-300 hover:shadow-md">
+        {/* Subtle Teal Accent Strip */}
+        <div className="h-1.5 bg-gradient-to-r from-[#12637E] via-[#1A9DC2] to-[#12637E]/70" />
 
         {/* Profile Card Header Info */}
-        <div className="px-6 pb-6 md:px-10 md:pb-8 -mt-16 md:-mt-20 relative z-10 flex flex-col md:flex-row items-center md:items-end gap-6 text-center md:text-left">
+        <div className="p-5 sm:p-6 md:px-8 flex flex-col md:flex-row items-center gap-5 md:gap-6 text-center md:text-left">
           {/* Avatar Container */}
-          <div className="relative group">
-            <div className="w-32 h-32 md:w-36 md:h-36 rounded-2xl overflow-hidden border-4 border-white shadow-xl bg-white flex items-center justify-center transition-transform duration-300 group-hover:scale-[1.02]">
+          <div className="relative group shrink-0">
+            <div className="w-24 h-24 md:w-28 md:h-28 rounded-2xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 flex items-center justify-center transition-transform duration-300 group-hover:scale-[1.02]">
               {profile?.documents?.passportPhoto?.path ? (
                 <img 
                   src={profile?.documents?.passportPhoto?.path} 
@@ -186,24 +169,24 @@ const HRProfilePage = () => {
                 />
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center text-gray-400">
-                  <User size={56} className="stroke-[1.5]" />
+                  <User size={44} className="stroke-[1.5]" />
                 </div>
               )}
             </div>
             {profile?.profileVerified && (
-              <div className="absolute -bottom-2 -right-2 bg-emerald-500 text-white p-2 rounded-xl shadow-lg border-2 border-white" title="Verified Personnel">
-                <ShieldCheck size={18} />
+              <div className="absolute -bottom-1.5 -right-1.5 bg-emerald-500 text-white p-1.5 rounded-xl shadow-md border-2 border-white" title="Verified Personnel">
+                <ShieldCheck size={16} />
               </div>
             )}
           </div>
 
           {/* Profile Name & Quick Info */}
-          <div className="flex-1 min-w-0 md:mb-2">
-            <div className="flex flex-col md:flex-row md:items-center gap-3 mb-2.5 justify-center md:justify-start">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 mb-2">
               <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight truncate">
                 {profile?.name}
               </h1>
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tracking-wide border ${
+              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tracking-wide border shrink-0 ${
                 profile?.profileVerified 
                   ? "bg-emerald-50 text-emerald-700 border-emerald-200" 
                   : "bg-amber-50 text-amber-700 border-amber-200"
@@ -212,31 +195,28 @@ const HRProfilePage = () => {
               </span>
             </div>
             
-            {/* Position and Department Badges */}
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-4">
-              <span className="bg-gray-100 text-gray-600 text-xs font-bold px-3 py-1 rounded-lg border border-gray-200">
-                {profile?.position || "HR Personnel"}
-              </span>
+            {/* Department Badge */}
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-3">
               <span className="bg-gray-100 text-gray-600 text-xs font-bold px-3 py-1 rounded-lg border border-gray-200">
                 Department: HR
               </span>
             </div>
 
             {/* Quick Contact Grid */}
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-y-2 gap-x-6 text-sm text-gray-600">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-y-1.5 gap-x-5 text-sm text-gray-600">
               <span className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-pointer">
-                <Mail size={16} className="text-gray-400" />
+                <Mail size={15} className="text-primary/70 shrink-0" />
                 <span>{profile?.email}</span>
               </span>
               {profile?.phone && (
                 <span className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-pointer">
-                  <Phone size={16} className="text-gray-400" />
+                  <Phone size={15} className="text-primary/70 shrink-0" />
                   <span>{profile?.phone}</span>
                 </span>
               )}
               {profile?.address && (
                 <span className="flex items-center gap-1.5 max-w-xs truncate" title={profile?.address}>
-                  <MapPin size={16} className="text-gray-400 shrink-0" />
+                  <MapPin size={15} className="text-primary/70 shrink-0" />
                   <span className="truncate">{profile?.address}</span>
                 </span>
               )}
@@ -270,7 +250,7 @@ const HRProfilePage = () => {
 
       {/* Tab Panels */}
       <AnimatePresence mode="wait">
-        <motion.div
+        <Motion.div
           key={activeTab}
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
@@ -325,14 +305,14 @@ const HRProfilePage = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
                       <span className="text-xs font-semibold uppercase tracking-wider text-gray-400 block mb-1">Bank IFSC Code</span>
-                      <span className="text-sm font-bold text-gray-800 tracking-wide uppercase">{profile?.documents?.bankIFSC || "Not Provided"}</span>
+                      <span className="text-sm font-bold text-gray-800 tracking-wide uppercase">{profile?.documents?.bankIFSC || "NOT PROVIDED"}</span>
                     </div>
                     <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
                       <span className="text-xs font-semibold uppercase tracking-wider text-gray-400 block mb-1">Bank Account Number</span>
                       <span className="text-sm font-bold text-gray-800 tracking-widest">
                         {profile?.documents?.bankAccountNumber 
                           ? `•••• •••• ${profile.documents.bankAccountNumber.slice(-4)}`
-                          : "Not Provided"}
+                          : "NOT PROVIDED"}
                       </span>
                     </div>
                   </div>
@@ -511,7 +491,7 @@ const HRProfilePage = () => {
                   {/* Marital Status */}
                   <div className="space-y-2">
                     <label className="text-xs font-semibold uppercase tracking-wider text-gray-500" htmlFor="married-select">Marital Status</label>
-                    <select 
+                    <AdminSelect
                       id="married-select"
                       value={String(formData.isMarried)} 
                       onChange={(e) => setFormData(p => ({ ...p, isMarried: e.target.value === "true" }))} 
@@ -519,7 +499,7 @@ const HRProfilePage = () => {
                     >
                       <option value="false">Single</option>
                       <option value="true">Married</option>
-                    </select>
+                    </AdminSelect>
                   </div>
 
                   {/* Anniversary Date */}
@@ -638,7 +618,7 @@ const HRProfilePage = () => {
               </form>
             </div>
           )}
-        </motion.div>
+        </Motion.div>
       </AnimatePresence>
     </div>
   );

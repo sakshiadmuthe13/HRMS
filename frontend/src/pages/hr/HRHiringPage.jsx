@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
+import AdminSelect from "../../components/AdminSelect";
+import DashboardKpiGrid from "../../components/dashboard/DashboardKpiGrid";
 import { format } from "date-fns";
 import axios from "axios";
 import {
   Search,
-  Plus,
   Mail,
   CheckCircle2,
   Clock,
@@ -14,22 +15,54 @@ import {
   UserPlus,
   AlertCircle,
   Briefcase,
-  CalendarDays
+  CalendarDays,
+  Plus
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { toast } from "react-hot-toast";
+import { motion as Motion, AnimatePresence } from "framer-motion";
+import { toast } from "react-toastify";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
+const DEFAULT_HIRING_POSITIONS = [
+  "AI-Developer Intern",
+  "BA",
+  "Backend Developer",
+  "Digital Marketing Executive",
+  "Digital Marketing Intern",
+  "Front-End Developer",
+  "Front-End Development Intern",
+  "Frontend Developer",
+  "Frontend Developer Intern",
+  "Full-Stack Developer",
+  "Full-Stack Development Intern",
+  "Full Stack Developer Intern",
+  "HR",
+  "Sales and Marketing Executive",
+  "Sales and Marketing Intern",
+  "Sales Executive",
+  "SDE1",
+  "SDE2",
+  "SEO Executive",
+  "SEO Executive Intern",
+  "Team Lead",
+  "Tech Lead",
+  "UI-UX Developer",
+  "UI-UX Developer Intern",
+];
+
 // --- MAIN COMPONENT ---
-export default function HRHiringPage() {
+export default function HRHiringPage({ hideSubtitle = false }) {
   const role = localStorage.getItem("role") || "hr";
   const prefix = role === "hr" ? "/hr" : "/admin";
 
   const [candidates, setCandidates] = useState([]);
   const [vacancies, setVacancies] = useState([]);
+  const [hiringPositions, setHiringPositions] = useState(DEFAULT_HIRING_POSITIONS);
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedVacancyForHiring, setSelectedVacancyForHiring] = useState(null);
+  const [selectedHiringRole, setSelectedHiringRole] = useState("");
+  const [isSubmittingCandidate, setIsSubmittingCandidate] = useState(false);
 
   // Filters for Candidates
   const [searchTerm, setSearchTerm] = useState("");
@@ -48,6 +81,7 @@ export default function HRHiringPage() {
 
   // Email Modal State
   const [emailModal, setEmailModal] = useState(null);
+  const [emailSendError, setEmailSendError] = useState("");
   // { type, candidateId, subject, body, extraFields: {} }
   const [isSending, setIsSending] = useState(false);
   const [isParsingResume, setIsParsingResume] = useState(false);
@@ -75,10 +109,20 @@ export default function HRHiringPage() {
       if (phone && document.getElementById('add-phone')) document.getElementById('add-phone').value = phone;
       if (notes && document.getElementById('add-notes')) document.getElementById('add-notes').value = notes;
 
-      toast.success("✨ Resume Parsed! Candidate details auto-filled.", { id: toastId });
+      toast.update(toastId, {
+        render: "Resume parsed. Candidate details auto-filled.",
+        type: "success",
+        isLoading: false,
+        autoClose: 3000,
+      });
     } catch (err) {
       console.error("Resume parsing error:", err);
-      toast.error("Could not parse resume automatically", { id: toastId });
+      toast.update(toastId, {
+        render: "Could not parse resume automatically.",
+        type: "error",
+        isLoading: false,
+        autoClose: 4000,
+      });
     } finally {
       setIsParsingResume(false);
     }
@@ -118,12 +162,29 @@ export default function HRHiringPage() {
     try {
       setLoading(true);
       const token = localStorage.getItem("token");
-      const [candRes, vacRes] = await Promise.all([
+      const [candRes, vacRes, usersRes] = await Promise.all([
         axios.get(`${API_BASE}${prefix}/hiring/candidates`, { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get(`${API_BASE}/vacancies`, { headers: { Authorization: `Bearer ${token}` } })
+        axios.get(`${API_BASE}/vacancies`, { headers: { Authorization: `Bearer ${token}` } }),
+        axios.get(`${API_BASE}${prefix}/management/users`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => ({ data: [] })),
       ]);
-      setCandidates(candRes.data);
-      setVacancies(vacRes.data.filter(v => v.status === "Active"));
+      const allVacancies = Array.isArray(vacRes.data) ? vacRes.data : [];
+      const allUsers = Array.isArray(usersRes.data) ? usersRes.data : [];
+      const allCandidates = Array.isArray(candRes.data) ? candRes.data : [];
+      const uniqueDepts = [...new Set([
+        ...allVacancies.map((v) => String(v.department || "").trim()),
+        ...allUsers.map((u) => String(u.department || "").trim()),
+      ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+      setCandidates(allCandidates);
+      setHiringPositions([...new Set([
+        ...DEFAULT_HIRING_POSITIONS,
+        ...allVacancies.map((vacancy) => vacancy.positionTitle),
+        ...allUsers.map((user) => user.position),
+        ...allCandidates.map((candidate) => candidate.role),
+      ].map((position) => String(position || "").trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b)));
+      setVacancies(allVacancies.filter(v => v.status === "Active"));
+      setDepartments(uniqueDepts);
     } catch (error) {
       console.error("Error fetching data:", error);
       toast.error("Failed to fetch hiring data");
@@ -144,7 +205,7 @@ export default function HRHiringPage() {
 
   const filteredVacancies = vacancies.filter(v => {
     const matchesSearch = v.positionTitle.toLowerCase().includes(vacSearchTerm.toLowerCase()) || v.jobRole.toLowerCase().includes(vacSearchTerm.toLowerCase());
-    const matchesDept = vacFilterDept ? v.department === vacFilterDept : true;
+    const matchesDept = vacFilterDept ? String(v.department || "").trim().toLowerCase() === vacFilterDept.toLowerCase() : true;
     const matchesPriority = vacFilterPriority ? v.priorityLevel === vacFilterPriority : true;
     return matchesSearch && matchesDept && matchesPriority;
   });
@@ -156,6 +217,61 @@ export default function HRHiringPage() {
     taskReviewed: candidates.filter(c => c.taskReviewed === "Reviewed" && c.taskResult === "Pending").length,
     offerSent: candidates.filter(c => c.offerLetterStatus === "Sent").length,
     joined: candidates.filter(c => c.finalMailSent === "Yes" && c.status === "Offer Sent").length, // approximation
+  };
+
+  const closeAddCandidateModal = () => {
+    setShowAddModal(false);
+    setSelectedVacancyForHiring(null);
+    setSelectedHiringRole("");
+  };
+
+  const handleAddCandidate = async (event) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const name = String(formData.get("name") || "").trim();
+    const phone = String(formData.get("phone") || "").trim();
+    const email = String(formData.get("email") || "").trim();
+    const source = String(formData.get("source") || "").trim();
+    const role = String(formData.get("role") || "").trim();
+    const notes = String(formData.get("notes") || "").trim();
+
+    if (!name || !phone || !email || !role) {
+      toast.error("Please fill in the name, phone, email, and applied role.");
+      return;
+    }
+
+    setIsSubmittingCandidate(true);
+    try {
+      const payload = new FormData();
+      payload.append("name", name);
+      payload.append("phone", phone);
+      payload.append("email", email);
+      payload.append("source", source);
+      payload.append("role", role);
+      payload.append("notes", notes);
+      const resume = formData.get("resume");
+      if (resume instanceof File && resume.size > 0) payload.append("file", resume);
+      if (selectedVacancyForHiring?.positionTitle === role) {
+        payload.append("vacancy", selectedVacancyForHiring._id);
+      }
+
+      const token = localStorage.getItem("token");
+      const response = await axios.post(`${API_BASE}${prefix}/hiring/candidates`, payload, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "multipart/form-data",
+        },
+      });
+
+      setCandidates((previous) => [response.data, ...previous]);
+      closeAddCandidateModal();
+      toast.success("Candidate added successfully");
+    } catch (error) {
+      console.error("Error adding candidate:", error);
+      toast.error(error.response?.data?.message || error.message || "Failed to add candidate");
+    } finally {
+      setIsSubmittingCandidate(false);
+    }
   };
 
   const updateCandidate = async (id, updates, logText) => {
@@ -255,13 +371,19 @@ export default function HRHiringPage() {
         break;
     }
 
+    setEmailSendError("");
     setEmailModal({ type, candidateId: candidate._id || candidate.id, subject, body, extraFields: fields });
   };
 
   const handleSendEmailSubmit = async () => {
     const { type, candidateId, extraFields } = emailModal;
-    const c = candidates.find(can => can._id === candidateId || can.id === candidateId);
-    if (!c) return;
+    const c = candidates.find(can => String(can._id || can.id) === String(candidateId));
+    if (!c) {
+      const message = "Candidate record not found. Refresh the hiring page and try again.";
+      setEmailSendError(message);
+      toast.error(message);
+      return;
+    }
 
     let updates = {};
     let logMsg = "";
@@ -319,6 +441,7 @@ export default function HRHiringPage() {
 
     try {
       setIsSending(true);
+      setEmailSendError("");
       const token = localStorage.getItem("token");
       let textBody = emailModal.body
         .replace(/\[Date\]/g, extraFields.date || "[Date]")
@@ -362,15 +485,19 @@ export default function HRHiringPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'multipart/form-data'
-        }
+        },
+        timeout: 30000,
       });
 
-      setCandidates(prev => prev.map(can => can._id === candidateId ? res.data.candidate : can));
+      setCandidates(prev => prev.map(can => String(can._id || can.id) === String(candidateId) ? res.data.candidate : can));
       toast.success("Email sent successfully!");
+      setEmailSendError("");
       setEmailModal(null);
     } catch (error) {
       console.error("Error sending email:", error);
-      toast.error("Failed to send email");
+      const message = error.response?.data?.message || error.message || "Failed to send email";
+      setEmailSendError(message);
+      toast.error(message);
     } finally {
       setIsSending(false);
     }
@@ -395,12 +522,13 @@ export default function HRHiringPage() {
           </div>
           <div>
             <h2 className="text-5xl font-black text-primary tracking-tighter mb-2">Hiring Pipeline</h2>
-            <p className="text-lg font-semibold text-secondary/70">Manage candidates and track recruitment stages</p>
+            {!hideSubtitle && <p className="text-lg font-semibold text-secondary/70">Manage candidates and track recruitment stages</p>}
           </div>
         </div>
         <button
           onClick={() => {
             setSelectedVacancyForHiring(null);
+            setSelectedHiringRole("");
             setShowAddModal(true);
           }}
           className="btn bg-primary text-white hover:bg-secondary flex items-center gap-2 h-12 px-6 rounded-xl font-bold shadow-md hover:shadow-lg transition-all"
@@ -416,36 +544,38 @@ export default function HRHiringPage() {
         </h3>
 
         {/* Vacancy Filters */}
-        <div className="flex flex-col md:flex-row gap-4 mb-6">
+        <div className="mb-6 grid w-full max-w-4xl grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.5fr)_minmax(160px,1fr)_minmax(150px,1fr)]">
           <input
             type="text"
             placeholder="Search role..."
-            className="input !mb-0 h-12 bg-white/80 border-gray-100 w-full"
+            className="input !mb-0 h-12 w-full bg-white/80 border-gray-100"
             value={vacSearchTerm}
             onChange={(e) => setVacSearchTerm(e.target.value)}
           />
-          <select className="input !mb-0 h-12 bg-white/80 border-gray-100 w-full md:w-48" value={vacFilterDept} onChange={e => setVacFilterDept(e.target.value)}>
+          <AdminSelect className="input !mb-0 h-12 w-full bg-white/80 border-gray-100" value={vacFilterDept} onChange={e => setVacFilterDept(e.target.value)}>
             <option value="">All Departments</option>
-            {[...new Set(vacancies.map(v => v.department))].map(d => (
+            {departments.map(d => (
               <option key={d} value={d}>{d}</option>
             ))}
-          </select>
-          <select className="input !mb-0 h-12 bg-white/80 border-gray-100 w-full md:w-48" value={vacFilterPriority} onChange={e => setVacFilterPriority(e.target.value)}>
+          </AdminSelect>
+          <AdminSelect className="input !mb-0 h-12 w-full bg-white/80 border-gray-100" value={vacFilterPriority} onChange={e => setVacFilterPriority(e.target.value)}>
             <option value="">All Priorities</option>
             <option value="Low">Low</option>
             <option value="Medium">Medium</option>
             <option value="High">High</option>
             <option value="Urgent">Urgent</option>
-          </select>
+          </AdminSelect>
         </div>
         
         {loading ? (
           <div className="text-gray-500 font-bold p-6 bg-white rounded-2xl">Loading requirements...</div>
         ) : vacancies.length === 0 ? (
-          <div className="card-premium p-8 text-center border border-amber-100 bg-amber-50">
-            <AlertCircle size={40} className="mx-auto text-amber-500 mb-3" />
-            <div className="text-lg font-black text-amber-700">Currently no hiring requirements available.</div>
-            <p className="text-amber-600/80 text-sm font-medium mt-1">Check back later or contact administration.</p>
+          <div className="bg-surface p-8 text-center rounded-2xl border border-border shadow-sm">
+            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl admin-teal-badge flex items-center justify-center">
+              <AlertCircle size={24} />
+            </div>
+            <div className="text-lg font-black text-primary">Currently no hiring requirements available.</div>
+            <p className="text-text-secondary text-sm font-medium mt-1">Check back later or contact administration.</p>
           </div>
         ) : filteredVacancies.length === 0 ? (
           <div className="card-premium p-8 text-center border border-gray-100 bg-white">
@@ -487,6 +617,7 @@ export default function HRHiringPage() {
                 <button
                   onClick={() => {
                     setSelectedVacancyForHiring(v);
+                    setSelectedHiringRole(v.positionTitle);
                     setShowAddModal(true);
                   }}
                   className="w-full py-2.5 bg-primary/10 hover:bg-primary/20 text-primary text-sm font-bold rounded-xl transition flex items-center justify-center gap-2 mt-2"
@@ -499,48 +630,45 @@ export default function HRHiringPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-6 animate-slideUp" style={{ animationDelay: '0.1s' }}>
-        {[
-          { label: "Total", val: summary.total, color: "bg-cyan-50 text-[#12637E]" },
-          { label: "Interviewed", val: summary.interviewScheduled, color: "bg-amber-50 text-amber-600" },
-          { label: "Task Sent", val: summary.taskSent, color: "bg-blue-50 text-[#1A9DC2]" },
-          { label: "Task Reviewed", val: summary.taskReviewed, color: "bg-emerald-50 text-emerald-600" },
-          { label: "Offer Sent", val: summary.offerSent, color: "bg-indigo-50 text-[#12637E]" },
-          { label: "Joined", val: summary.joined, color: "bg-green-50 text-green-600" },
-        ].map((s, i) => (
-          <div key={i} className="card-premium p-6 text-center border-none shadow-md hover:shadow-xl">
-            <div className={`text-3xl font-black mb-2 ${s.color.split(' ')[1]}`}>{s.val}</div>
-            <div className="text-[10px] font-black text-secondary/60 uppercase tracking-[0.2em]">{s.label}</div>
-          </div>
-        ))}
-      </div>
+      <DashboardKpiGrid
+        columnsClassName="grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6"
+        showActions={false}
+        cards={[
+          { label: "Total", val: summary.total, icon: <UserPlus size={18} /> },
+          { label: "Interviewed", val: summary.interviewScheduled, icon: <CalendarDays size={18} /> },
+          { label: "Task Sent", val: summary.taskSent, icon: <Mail size={18} /> },
+          { label: "Task Reviewed", val: summary.taskReviewed, icon: <FileText size={18} /> },
+          { label: "Offer Sent", val: summary.offerSent, icon: <Briefcase size={18} /> },
+          { label: "Joined", val: summary.joined, icon: <CheckCircle2 size={18} /> },
+        ]}
+      />
 
       {/* Filters */}
       <div className="card-premium p-8 flex flex-col gap-6 animate-slideUp" style={{ animationDelay: '0.2s' }}>
         <div className="w-full relative group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
+          <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
           <input
             type="text"
             placeholder="Search candidates by name or email address..."
-            className="input !mb-0 pl-12 h-14 bg-gray-50/50 border-gray-100 hover:border-gray-200"
+            className="input !mb-0 !pl-14 h-14 bg-gray-50/50 border-gray-100 hover:border-gray-200"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <select className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterRole} onChange={e => setFilterRole(e.target.value)}>
+          <AdminSelect className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterRole} onChange={e => setFilterRole(e.target.value)}>
             <option value="">All Applied Roles</option>
             <option value="Frontend Developer">Frontend Developer</option>
             <option value="Backend Engineer">Backend Engineer</option>
-          </select>
-          <select className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterSource} onChange={e => setFilterSource(e.target.value)}>
+          </AdminSelect>
+          <AdminSelect className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterSource} onChange={e => setFilterSource(e.target.value)}>
             <option value="">All Traffic Sources</option>
             <option value="Naukri">Naukri</option>
             <option value="LinkedIn">LinkedIn</option>
             <option value="Apna">Apna</option>
             <option value="Other">Other</option>
-          </select>
-          <select className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+          </AdminSelect>
+          <AdminSelect className="input !mb-0 h-12 bg-gray-50/50 border-gray-100" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
             <option value="">All Pipeline Statuses</option>
             <option value="Added">Added</option>
             <option value="Interview Scheduled">Interview Scheduled</option>
@@ -549,7 +677,7 @@ export default function HRHiringPage() {
             <option value="Offer Sent">Offer Sent</option>
             <option value="Closed - Not Shortlisted">Closed - Not Shortlisted</option>
             <option value="Closed - Rejected">Closed - Rejected</option>
-          </select>
+          </AdminSelect>
         </div>
       </div>
 
@@ -628,7 +756,7 @@ export default function HRHiringPage() {
                               {format(new Date(c.interviewScheduledDate), "dd MMM")} {c.interviewScheduledTime}
                             </div>
                             {c.interviewResult === "Pending" && !isClosed ? (
-                              <select
+                              <AdminSelect
                                 className="text-xs p-1 border rounded w-full bg-white"
                                 onChange={(e) => {
                                   if (e.target.value === "Shortlisted") openEmailModal("TASK_SENT", c);
@@ -639,7 +767,7 @@ export default function HRHiringPage() {
                                 <option value="" disabled>Result...</option>
                                 <option value="Shortlisted">Shortlist (Send Task)</option>
                                 <option value="Not Shortlisted">Reject</option>
-                              </select>
+                              </AdminSelect>
                             ) : (
                               <div className={`text-xs font-bold ${c.interviewResult === 'Shortlisted' ? 'text-green-600' : 'text-red-500'}`}>
                                 {c.interviewResult}
@@ -671,7 +799,7 @@ export default function HRHiringPage() {
                             )}
 
                             {c.taskReviewed === "Reviewed" && c.taskResult === "Pending" && !isClosed ? (
-                              <select
+                              <AdminSelect
                                 className="text-xs p-1 border rounded w-full bg-white mt-1"
                                 onChange={(e) => {
                                   if (e.target.value === "Shortlisted") openEmailModal("HR_ROUND_SCHEDULE", c);
@@ -682,7 +810,7 @@ export default function HRHiringPage() {
                                 <option value="" disabled>Result...</option>
                                 <option value="Shortlisted">Shortlist (HR Round)</option>
                                 <option value="Not Shortlisted">Reject</option>
-                              </select>
+                              </AdminSelect>
                             ) : c.taskResult !== "Pending" && (
                               <div className={`text-xs font-bold ${c.taskResult === 'Shortlisted' ? 'text-green-600' : 'text-red-500'}`}>
                                 {c.taskResult}
@@ -704,7 +832,7 @@ export default function HRHiringPage() {
                             </div>
 
                             {c.hrRoundResult === "Pending" && !isClosed ? (
-                              <select
+                              <AdminSelect
                                 className="text-xs p-1 border rounded w-full bg-white"
                                 onChange={(e) => {
                                   if (e.target.value === "Selected") openEmailModal("OFFER_LETTER", c);
@@ -715,7 +843,7 @@ export default function HRHiringPage() {
                                 <option value="" disabled>Result...</option>
                                 <option value="Selected">Select (Offer)</option>
                                 <option value="Rejected">Reject</option>
-                              </select>
+                              </AdminSelect>
                             ) : (
                               <div className={`text-xs font-bold ${c.hrRoundResult === 'Selected' ? 'text-green-600' : 'text-red-500'}`}>
                                 {c.hrRoundResult}
@@ -757,97 +885,107 @@ export default function HRHiringPage() {
       {/* --- ADD CANDIDATE MODAL --- */}
       <AnimatePresence>
         {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-            <motion.div
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm sm:p-6">
+            <Motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-[2rem] shadow-2xl w-full max-w-lg overflow-hidden border border-gray-200"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-candidate-title"
+              className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
             >
-              <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50/50">
-                <h3 className="text-xl font-black text-primary">Add Candidate</h3>
-                <button onClick={() => { setShowAddModal(false); setSelectedVacancyForHiring(null); }} className="text-gray-500 hover:text-red-500 transition">
+              <div className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-gray-50/70 px-5 py-4 sm:px-7">
+                <div>
+                  <h3 id="add-candidate-title" className="text-lg font-bold text-primary sm:text-xl">Add Candidate</h3>
+                  <p className="mt-0.5 text-xs text-gray-500">Add candidate details to the hiring pipeline</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close add candidate form"
+                  onClick={closeAddCandidateModal}
+                  className="rounded-full p-2 text-gray-500 transition hover:bg-gray-100 hover:text-red-500"
+                >
                   <X size={20} />
                 </button>
               </div>
-              <div className="p-6 space-y-4">
-                <div className="bg-gradient-to-r from-blue-500/10 via-purple-500/10 to-indigo-500/10 p-4 rounded-2xl border border-blue-500/20 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-blue-600 text-white rounded-xl flex items-center justify-center font-bold text-lg shrink-0 shadow-md shadow-blue-500/20">
+              <form onSubmit={handleAddCandidate} className="flex min-h-0 flex-1 flex-col">
+              <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+                <div className="flex items-center gap-3 rounded-xl border border-blue-200/80 bg-gradient-to-r from-blue-50 to-indigo-50 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-bold text-white shadow-sm shadow-blue-500/20">
                       ⚡
-                    </div>
-                    <div>
-                      <div className="text-xs font-black text-primary uppercase tracking-wider">AI Resume Auto-Parser</div>
-                      <div className="text-xs text-gray-500 font-medium">Upload candidate PDF below to auto-fill Name, Email, Phone & Skills!</div>
-                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold uppercase tracking-wide text-primary">AI Resume Auto-Parser</div>
+                    <div className="mt-0.5 text-xs leading-relaxed text-gray-600">Upload a PDF resume to auto-fill candidate details.</div>
                   </div>
                   {isParsingResume && (
-                    <span className="text-xs font-bold text-blue-600 animate-pulse flex items-center gap-1">
+                    <span className="ml-auto shrink-0 animate-pulse text-xs font-semibold text-blue-600">
                       Parsing...
                     </span>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 mb-1">Full Name</label>
-                    <input type="text" className="input" placeholder="John Doe" id="add-name" />
+                    <label className="mb-1.5 block text-xs font-semibold text-gray-600">Full Name</label>
+                    <input type="text" className="input !mb-0" placeholder="John Doe" id="add-name" name="name" required />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 mb-1">Phone Number</label>
-                    <input type="text" className="input" placeholder="1234567890" id="add-phone" />
+                    <label className="mb-1.5 block text-xs font-semibold text-gray-600">Phone Number</label>
+                    <input type="tel" className="input !mb-0" placeholder="1234567890" id="add-phone" name="phone" required />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Email ID</label>
-                  <input type="email" className="input" placeholder="john@example.com" id="add-email" />
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Email ID</label>
+                  <input type="email" className="input !mb-0" placeholder="john@example.com" id="add-email" name="email" required />
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 mb-1">Source</label>
-                    <select className="input" id="add-source">
+                    <label className="mb-1.5 block text-xs font-semibold text-gray-600">Source</label>
+                    <AdminSelect className="input" id="add-source" name="source">
                       <option value="Naukri">Naukri</option>
                       <option value="LinkedIn">LinkedIn</option>
                       <option value="Apna">Apna</option>
                       <option value="Other">Other</option>
-                    </select>
+                    </AdminSelect>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 mb-1">Applied Role (Vacancy)</label>
-                    {selectedVacancyForHiring ? (
-                      <input type="text" className="input bg-gray-100" readOnly value={selectedVacancyForHiring.positionTitle} id="add-role" />
-                    ) : (
-                      <select
-                        className="input"
-                        id="add-role-select"
-                        onChange={(e) => {
-                          const vacId = e.target.value;
-                          const vac = vacancies.find(v => v._id === vacId);
-                          setSelectedVacancyForHiring(vac || null);
-                        }}
-                      >
-                        <option value="">Select a vacancy...</option>
-                        {vacancies.map(v => (
-                          <option key={v._id} value={v._id}>
-                            {v.positionTitle} ({v.department})
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <label className="mb-1.5 block text-xs font-semibold text-gray-600">Applied Role (Vacancy)</label>
+                    <AdminSelect
+                      className="input"
+                      id="add-role-select"
+                      name="role"
+                      value={selectedHiringRole}
+                      onChange={(e) => {
+                        const selectedRole = e.target.value;
+                        setSelectedHiringRole(selectedRole);
+                        setSelectedVacancyForHiring(
+                          vacancies.find((vacancy) => vacancy.positionTitle === selectedRole) || null
+                        );
+                      }}
+                    >
+                      <option value="">Select a position...</option>
+                      {hiringPositions.map((position) => (
+                        <option key={position} value={position}>{position}</option>
+                      ))}
+                    </AdminSelect>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Resume Upload (PDF Auto-Parses)</label>
-                  <label className="border-2 border-dashed border-blue-200 rounded-xl p-4 text-center hover:bg-blue-50/50 transition cursor-pointer block">
-                    <Upload size={20} className="mx-auto text-blue-500 mb-2" />
-                    <span className="text-xs text-gray-600 font-medium" id="resume-upload-text">
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Resume Upload <span className="font-normal text-gray-400">(PDF auto-parses)</span></label>
+                  <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/30 p-4 text-center transition hover:border-blue-300 hover:bg-blue-50">
+                    <Upload size={20} className="mb-2 text-blue-600" />
+                    <span className="text-sm font-medium text-gray-700" id="resume-upload-text">
                       {isParsingResume ? "Parsing PDF contents..." : "Click to upload Resume PDF"}
                     </span>
+                    <span className="mt-1 text-xs text-gray-500">PDF files only</span>
                     <input
                       type="file"
                       accept=".pdf"
                       className="hidden"
                       id="add-resume"
+                      name="resume"
                       onChange={(e) => {
                         const file = e.target.files[0];
                         if (file) {
@@ -859,72 +997,28 @@ export default function HRHiringPage() {
                   </label>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Notes (Optional)</label>
-                  <textarea className="input min-h-[80px]" placeholder="Any additional notes..." id="add-notes"></textarea>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Notes <span className="font-normal text-gray-400">(optional)</span></label>
+                  <textarea className="input !mb-0 min-h-[96px] resize-y" placeholder="Any additional notes..." id="add-notes" name="notes"></textarea>
                 </div>
               </div>
-              <div className="px-6 py-4 border-t border-gray-200 bg-gray-50/50 flex justify-end gap-3">
-                <button onClick={() => { setShowAddModal(false); setSelectedVacancyForHiring(null); }} className="px-4 py-2 text-sm font-bold text-gray-500 hover:text-gray-900">Cancel</button>
+              <div className="flex shrink-0 justify-end gap-3 border-t border-gray-200 bg-gray-50/70 px-5 py-4 sm:px-7">
                 <button
-                  className="btn bg-primary text-white hover:bg-secondary"
-                  disabled={loading}
-                  onClick={async () => {
-                    try {
-                      setLoading(true);
-                      const token = localStorage.getItem("token");
-                      const formData = new FormData();
- 
-                      const name = document.getElementById('add-name').value;
-                      const phone = document.getElementById('add-phone').value;
-                      const email = document.getElementById('add-email').value;
-                      const source = document.getElementById('add-source').value;
-                      const role = selectedVacancyForHiring ? selectedVacancyForHiring.positionTitle : "";
-                      const notes = document.getElementById('add-notes')?.value || "";
- 
-                      if (!name || !phone || !email || !role) {
-                        toast.error("Please fill in all required fields.");
-                        setLoading(false);
-                        return;
-                      }
- 
-                      formData.append("name", name);
-                      formData.append("phone", phone);
-                      formData.append("email", email);
-                      formData.append("source", source);
-                      formData.append("role", role);
-                      formData.append("notes", notes);
-                      if (selectedVacancyForHiring) {
-                        formData.append("vacancy", selectedVacancyForHiring._id);
-                      }
- 
-                      const fileInput = document.getElementById('add-resume');
-                      if (fileInput.files[0]) {
-                        formData.append("file", fileInput.files[0]);
-                      }
- 
-                      const res = await axios.post(`${API_BASE}${prefix}/hiring/candidates`, formData, {
-                        headers: {
-                          Authorization: `Bearer ${token}`,
-                          'Content-Type': 'multipart/form-data'
-                        }
-                      });
- 
-                      setCandidates([res.data, ...candidates]);
-                      setShowAddModal(false);
-                      setSelectedVacancyForHiring(null);
-                      toast.success("Candidate added successfully");
-                    } catch (error) {
-                      console.error("Error adding candidate:", error);
-                      toast.error("Failed to add candidate");
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}
+                  type="button"
+                  onClick={closeAddCandidateModal}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
                 >
-                  {loading ? "Submitting..." : "Submit"}
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn rounded-lg bg-primary px-5 py-2 text-white hover:bg-secondary"
+                  disabled={isSubmittingCandidate}
+                >
+                  {isSubmittingCandidate ? "Submitting..." : "Submit"}
                 </button>
               </div>
-            </motion.div>
+              </form>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -932,49 +1026,63 @@ export default function HRHiringPage() {
       {/* --- EMAIL MODAL --- */}
       <AnimatePresence>
         {emailModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-            <motion.div
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm sm:p-6">
+            <Motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
-              className="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl overflow-hidden border border-gray-200 flex flex-col max-h-[90vh]"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="compose-email-title"
+              className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
             >
-              <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50/50">
-                <div className="flex items-center gap-2 text-primary font-black text-lg">
-                  <Mail size={20} /> Compose Email
+              <div className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-gray-50/70 px-5 py-4 sm:px-6">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <Mail size={19} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 id="compose-email-title" className="text-base font-bold text-primary sm:text-lg">Compose Email</h3>
+                    <p className="mt-0.5 text-xs text-gray-500">Review the message and details before sending.</p>
+                  </div>
                 </div>
-                <button onClick={() => setEmailModal(null)} className="text-gray-500 hover:text-red-500 transition">
+                <button
+                  type="button"
+                  aria-label="Close compose email"
+                  onClick={() => setEmailModal(null)}
+                  className="rounded-full p-2 text-gray-500 transition hover:bg-gray-100 hover:text-red-500"
+                >
                   <X size={20} />
                 </button>
               </div>
 
-              <div className="p-6 overflow-y-auto space-y-4 flex-1">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">
                 {/* Extra Fields based on type */}
                 {(emailModal.type === "SCHEDULE_INTERVIEW" || emailModal.type === "HR_ROUND_SCHEDULE") && (
-                  <div className="grid grid-cols-2 gap-4 p-4 bg-cyan-50/50 rounded-xl border border-cyan-200 mb-4">
+                  <div className="grid grid-cols-1 gap-4 rounded-xl border border-cyan-200 bg-cyan-50/50 p-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-bold text-gray-500 mb-1">Date</label>
+                      <label className="mb-1.5 block text-xs font-semibold text-gray-600">Date</label>
                       <input
                         type="date"
-                        className="input"
+                        className="input !mb-0"
                         value={emailModal.extraFields.date}
                         onChange={(e) => handleExtraFieldChange('date', '[Date]', e.target.value)}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-gray-500 mb-1">Time</label>
+                      <label className="mb-1.5 block text-xs font-semibold text-gray-600">Time</label>
                       <input
                         type="time"
-                        className="input"
+                        className="input !mb-0"
                         value={emailModal.extraFields.time}
                         onChange={(e) => handleExtraFieldChange('time', '[Time]', e.target.value)}
                       />
                     </div>
-                    <div className="col-span-2">
-                      <label className="block text-xs font-bold text-gray-500 mb-1">Google Meet Link</label>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 block text-xs font-semibold text-gray-600">Google Meet Link</label>
                       <input
                         type="url"
-                        className="input"
+                        className="input !mb-0"
                         placeholder="https://meet.google.com/..."
                         value={emailModal.extraFields.link || ""}
                         onChange={(e) => handleExtraFieldChange('link', '[Link]', e.target.value)}
@@ -984,31 +1092,31 @@ export default function HRHiringPage() {
                 )}
 
                 {emailModal.type === "TASK_SENT" && (
-                  <div className="p-4 bg-primary/10/50 rounded-xl border border-primary/20 mb-4 space-y-3">
+                  <div className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
                     <div>
-                      <label className="block text-xs font-bold text-gray-500 mb-1">Task Description</label>
+                      <label className="mb-1.5 block text-xs font-semibold text-gray-600">Task Description</label>
                       <textarea
-                        className="input min-h-[60px]"
+                        className="input !mb-0 min-h-[88px] resize-y"
                         placeholder="Briefly describe the task..."
                         value={emailModal.extraFields.taskDesc}
                         onChange={(e) => handleExtraFieldChange('taskDesc', '[Task Description]', e.target.value)}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Deadline Date</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Deadline Date</label>
                         <input
                           type="date"
-                          className="input"
+                          className="input !mb-0"
                           value={emailModal.extraFields.deadline}
                           onChange={(e) => handleExtraFieldChange('deadline', '[Deadline Date]', e.target.value)}
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Attach File</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Attach File</label>
                         <input 
                           type="file" 
-                          className="input text-sm p-1.5" 
+                          className="input !mb-0 p-2 text-sm"
                           onChange={(e) => setEmailModal(prev => ({ ...prev, extraFields: { ...prev.extraFields, taskPdf: e.target.files[0] } }))}
                         />
                       </div>
@@ -1017,40 +1125,40 @@ export default function HRHiringPage() {
                 )}
 
                 {emailModal.type === "OFFER_LETTER" && (
-                  <div className="p-4 bg-primary/10/50 rounded-xl border border-primary/20 mb-4 space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Offer Letter PDF</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Offer Letter PDF</label>
                         <input 
                           type="file" 
-                          className="input text-sm p-1.5" 
+                          className="input !mb-0 p-2 text-sm"
                           onChange={(e) => setEmailModal(prev => ({ ...prev, extraFields: { ...prev.extraFields, offerPdf: e.target.files[0] } }))}
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Joining Letter PDF</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Joining Letter PDF</label>
                         <input 
                           type="file" 
-                          className="input text-sm p-1.5" 
+                          className="input !mb-0 p-2 text-sm"
                           onChange={(e) => setEmailModal(prev => ({ ...prev, extraFields: { ...prev.extraFields, joiningPdf: e.target.files[0] } }))}
                         />
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Joining Date</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Joining Date</label>
                         <input
                           type="date"
-                          className="input"
+                          className="input !mb-0"
                           value={emailModal.extraFields.joiningDate}
                           onChange={(e) => handleExtraFieldChange('joiningDate', '[Joining Date]', e.target.value)}
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Joining Time</label>
+                        <label className="mb-1.5 block text-xs font-semibold text-gray-600">Joining Time</label>
                         <input
                           type="time"
-                          className="input"
+                          className="input !mb-0"
                           value={emailModal.extraFields.joiningTime}
                           onChange={(e) => handleExtraFieldChange('joiningTime', '[Joining Time]', e.target.value)}
                         />
@@ -1060,32 +1168,45 @@ export default function HRHiringPage() {
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Subject</label>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Subject</label>
                   <input
                     type="text"
-                    className="input font-semibold"
+                    className="input !mb-0 font-semibold"
                     value={emailModal.subject}
                     onChange={e => setEmailModal({ ...emailModal, subject: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Email Body</label>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Email Body</label>
                   <textarea
-                    className="input min-h-[250px] font-mono text-sm leading-relaxed whitespace-pre-wrap"
+                    className="input !mb-0 min-h-[220px] resize-y whitespace-pre-wrap font-sans text-sm leading-6 sm:min-h-[280px]"
                     value={emailModal.body}
                     onChange={e => setEmailModal({ ...emailModal, body: e.target.value })}
                   />
                 </div>
-                <div className="bg-amber-50 p-3 rounded-lg flex gap-2 items-start text-xs text-yellow-800">
-                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-800">
+                  <AlertCircle size={15} className="mt-0.5 shrink-0" />
                   <p>Review the email content carefully. Placeholders like [Date] should be replaced before sending or will be auto-filled if provided.</p>
                 </div>
+                {emailSendError && (
+                  <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm font-medium leading-relaxed text-red-700">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                    <p>{emailSendError}</p>
+                  </div>
+                )}
               </div>
 
-              <div className="px-6 py-4 border-t border-gray-200 bg-gray-50/50 flex justify-end gap-3 shrink-0">
-                <button onClick={() => setEmailModal(null)} className="px-4 py-2 text-sm font-bold text-gray-500 hover:text-gray-900">Cancel</button>
+              <div className="flex shrink-0 justify-end gap-3 border-t border-gray-200 bg-gray-50/70 px-5 py-4 sm:px-6">
                 <button
-                  className="btn bg-primary text-white hover:bg-secondary flex items-center gap-2"
+                  type="button"
+                  onClick={() => setEmailModal(null)}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-white hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={handleSendEmailSubmit}
                   disabled={isSending}
                 >
@@ -1093,7 +1214,7 @@ export default function HRHiringPage() {
                   {isSending ? "Sending..." : "Send Email & Update"}
                 </button>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -1102,7 +1223,7 @@ export default function HRHiringPage() {
       <AnimatePresence>
         {showLogModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1135,7 +1256,7 @@ export default function HRHiringPage() {
                   </div>
                 ))}
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -1144,7 +1265,7 @@ export default function HRHiringPage() {
       <AnimatePresence>
         {confirmModal.show && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1205,7 +1326,7 @@ export default function HRHiringPage() {
                   {confirmModal.confirmText}
                 </button>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>

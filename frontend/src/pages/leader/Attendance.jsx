@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { clearCurrentDashboardFilter } from "../../utils/dashboardNavigation";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, subMonths, addMonths, getDay } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { toast } from "react-toastify";
-import { ChevronLeft, ChevronRight, CheckCircle, Gift, Award, Heart, LogIn, LogOut, Calendar as CalendarIcon, Clock, ShieldCheck, Cake, Briefcase, X, Eye, Coffee } from "lucide-react";
+import { ChevronLeft, ChevronRight, CheckCircle, Gift, Award, Heart, LogIn, LogOut, Calendar as CalendarIcon, Clock, ShieldCheck, Cake, Briefcase, X, Eye, Coffee, AlertTriangle } from "lucide-react";
 import ProfileAvatar from "../../components/ProfileAvatar";
+import AdminSelect from "../../components/AdminSelect";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -19,7 +21,7 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -36,26 +38,20 @@ const toISTDateKey = (d) => {
   return zoned ? format(zoned, "yyyy-MM-dd") : null;
 };
 const getTodayISTKey = () => toISTDateKey(new Date());
-const getTodayIST = () => getTodayISTKey();
-const formatDateInIST = (date, formatStr) => {
-  if (!date) return "";
-  const zoned = toISTDate(date);
-  return zoned ? format(zoned, formatStr) : "";
-};
 const getTodayISTLabel = () => {
   const zoned = toISTDate(new Date());
   return zoned ? format(zoned, "EEEE, MMMM d, yyyy") : "";
 };
 
-const CelebrationCard = ({ title, items, loading, emptyMessage, icon: Icon, iconColor }) => (
-  <motion.div
+const CelebrationCard = ({ title, items, loading, emptyMessage, icon: CelebrationIcon, iconColor }) => (
+  <Motion.div
     initial={{ opacity: 0, y: 10 }}
     animate={{ opacity: 1, y: 0 }}
     className="flex-1 p-5 rounded-2xl bg-white border border-gray-100 shadow-sm flex flex-col gap-4 hover:shadow-md transition-all"
   >
     {/* Card header */}
     <div className="flex items-center gap-2.5">
-      <Icon size={18} className={iconColor} />
+      {React.createElement(CelebrationIcon, { size: 18, className: iconColor })}
       <h3 className="text-[11px] font-black text-primary uppercase tracking-[0.18em]">{title}</h3>
     </div>
     {/* Card body */}
@@ -71,7 +67,7 @@ const CelebrationCard = ({ title, items, loading, emptyMessage, icon: Icon, icon
     ) : (
       <ul className="space-y-2">
         {items.map((item, i) => (
-          <motion.li
+          <Motion.li
             key={item.id || i}
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
@@ -83,14 +79,14 @@ const CelebrationCard = ({ title, items, loading, emptyMessage, icon: Icon, icon
               <span className="block font-bold text-gray-800 text-xs truncate">{item.name}</span>
               <span className="block text-[9px] font-bold text-gray-400 uppercase tracking-tight truncate">{item.role || "Team Member"}</span>
             </div>
-          </motion.li>
+          </Motion.li>
         ))}
       </ul>
     )}
-  </motion.div>
+  </Motion.div>
 );
 
-const LeaderAttendance = () => {
+const LeaderAttendance = ({ initialStatus = "" }) => {
   const [loading, setLoading] = useState(false);
   const [calendarDate, setCalendarDate] = useState(new Date());
   const [confirmModal, setConfirmModal] = useState({ show: false, title: "", message: "", onConfirm: null });
@@ -100,7 +96,6 @@ const LeaderAttendance = () => {
   const [canCheckIn, setCanCheckIn] = useState(true);
   const [canCheckOut, setCanCheckOut] = useState(false);
   const [isOnBreak, setIsOnBreak] = useState(false);
-  const [totalBreakMinutes, setTotalBreakMinutes] = useState(0);
   const [celebrations, setCelebrations] = useState({
     birthdays: [],
     workAnniversaries: [],
@@ -108,6 +103,7 @@ const LeaderAttendance = () => {
   });
   const [celebrationsLoading, setCelebrationsLoading] = useState(false);
   const [breakModal, setBreakModal] = useState({ show: false, date: "", breaks: [], total: 0 });
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
 
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const currentYear = new Date().getFullYear();
@@ -122,13 +118,11 @@ const LeaderAttendance = () => {
       setCanCheckIn(!hasIn);
       setCanCheckOut(hasIn && !hasOut);
       setIsOnBreak(!!res?.is_on_break);
-      setTotalBreakMinutes(res?.total_break_minutes || 0);
     } catch (e) {
       console.error(e);
       setCanCheckIn(true);
       setCanCheckOut(false);
       setIsOnBreak(false);
-      setTotalBreakMinutes(0);
     }
   }, []);
 
@@ -189,6 +183,10 @@ const LeaderAttendance = () => {
     fetchMonthAttendance();
     fetchTodayCelebrations();
   }, [calendarDate, fetchTodayAttendance, fetchMonthAttendance, fetchTodayCelebrations]);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus || "");
+  }, [initialStatus]);
 
   const checkTimingWarnings = (actionType) => {
     const todayKey = getTodayISTKey();
@@ -292,96 +290,114 @@ const LeaderAttendance = () => {
   })();
 
   return (
-    <div className="animate-fadeIn space-y-12 max-w-6xl mx-auto">
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-10 animate-slideUp">
+    <div className="space-y-6">
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary shrink-0">
             <CalendarIcon size={28} />
           </div>
+
+          {statusFilter && (
+            <div className="flex items-center justify-between rounded-xl border border-primary/15 bg-primary/5 px-4 py-2 text-xs font-semibold text-primary">
+              <span>Dashboard filter: {statusFilter}</span>
+              <button type="button" onClick={() => { setStatusFilter(""); clearCurrentDashboardFilter(); }} className="font-bold hover:underline">Clear filter</button>
+            </div>
+          )}
           <div>
-            <h2 className="text-5xl font-black text-primary tracking-tighter mb-3 leading-tight">My Attendance Hub</h2>
-            <div className="inline-flex items-center gap-3 text-secondary/80 font-bold text-sm bg-white px-5 py-2.5 rounded-2xl shadow-sm border border-gray-100">
-              <Clock size={18} className="text-primary" />
+            <h2 className="text-4xl md:text-5xl font-black text-primary tracking-tighter mb-2 leading-tight">Attendance</h2>
+            <div className="inline-flex items-center gap-2 text-gray-500 font-semibold text-sm bg-white px-4 py-2 rounded-2xl shadow-sm border border-gray-200">
+              <Clock size={15} className="text-primary" />
               {getTodayISTLabel()}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-6 w-full lg:w-auto">
+        <div className="flex items-center gap-4 w-full lg:w-auto">
           <AnimatePresence mode="wait">
             {canCheckIn ? (
-              <motion.button
+              <Motion.button
                 key="in"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 onClick={() => handleCheckAction('checkin')}
                 disabled={loading}
-                className="btn btn-primary flex-1 lg:flex-none py-4 px-12 text-lg shadow-green-500/20 bg-green-500 hover:bg-green-600"
+                className="btn btn-primary h-12 w-full lg:w-40 disabled:opacity-50"
               >
-                <LogIn size={22} /> Check In
-              </motion.button>
+                <LogIn size={18} /> Check In
+              </Motion.button>
             ) : canCheckOut ? (
               <div className="flex gap-3 w-full lg:w-auto">
-                <motion.button
+                <Motion.button
                   key="break"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   onClick={handleBreakAction}
                   disabled={loading}
-                  className={`btn flex-1 lg:flex-none py-4 px-8 text-lg font-black text-white rounded-2xl shadow-lg transition-all ${
-                    isOnBreak ? "bg-amber-500 hover:bg-amber-600 shadow-amber-500/20" : "bg-blue-500 hover:bg-blue-600 shadow-blue-500/20"
-                  }`}
+                  className="btn btn-secondary h-12 w-full lg:w-40 disabled:opacity-50"
                 >
-                  {isOnBreak ? "Resume Work" : "Take Break"}
-                </motion.button>
-                <motion.button
+                  <Coffee size={18} /> {isOnBreak ? "Resume Work" : "Take Break"}
+                </Motion.button>
+                <Motion.button
                   key="out"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   onClick={() => handleCheckAction('checkout')}
                   disabled={loading}
-                  className="btn btn-primary flex-1 lg:flex-none py-4 px-12 text-lg shadow-red-500/20 bg-red-500 hover:bg-red-600"
+                  className="btn btn-primary h-12 w-full lg:w-40 disabled:opacity-50"
                 >
-                  <LogOut size={22} /> Check Out
-                </motion.button>
+                  <LogOut size={18} /> Check Out
+                </Motion.button>
               </div>
             ) : (
-              <div className="flex-1 lg:flex-none py-4 px-12 bg-white text-secondary font-black rounded-2xl border border-green-100 flex items-center gap-3 shadow-sm">
-                <CheckCircle size={22} className="text-green-500" /> SHIFT COMPLETE
+              <div className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface px-6 text-sm font-semibold text-text-secondary shadow-sm lg:w-40">
+                <CheckCircle size={18} className="text-primary" /> SHIFT COMPLETE
               </div>
             )}
           </AnimatePresence>
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4">
+        {[
+          { label: "Holiday", color: "bg-red-500" },
+          { label: "Present", color: "bg-green-500" },
+          { label: "Leave", color: "bg-secondary" },
+          { label: "Today", color: "bg-primary" },
+        ].map((item) => (
+          <div key={item.label} className="flex items-center gap-2">
+            <span className={`h-2.5 w-2.5 rounded-full ${item.color}`} />
+            <span className="text-xs font-medium text-text-secondary">{item.label}</span>
+          </div>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 gap-8 p-4">
 
-        {/* Calendar + Legend */}
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8">
 
           {/* Calendar Card */}
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-lg overflow-hidden">
-            <div className="p-8 md:p-10">
+          <div className="bg-surface rounded-2xl border border-border shadow-sm overflow-hidden">
+            <div className="p-4 sm:p-6 md:p-10">
               {/* Month/Year controls */}
-              <div className="flex items-center justify-between mb-10">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
                 <div className="flex items-center gap-2">
-                  <select
+                  <AdminSelect
                     value={calendarDate.getMonth()}
                     onChange={(e) => setCalendarDate(new Date(calendarDate.setMonth(e.target.value)))}
-                    className="bg-gray-50 border border-gray-200 text-primary font-black uppercase tracking-wider text-[10px] py-2.5 px-4 rounded-xl outline-none focus:ring-4 focus:ring-primary/10 transition-all appearance-none cursor-pointer"
+                    className="w-36"
                   >
                     {months.map((m, i) => <option key={m} value={i}>{m}</option>)}
-                  </select>
-                  <select
+                  </AdminSelect>
+                  <AdminSelect
                     value={calendarDate.getFullYear()}
                     onChange={(e) => setCalendarDate(new Date(calendarDate.setFullYear(e.target.value)))}
-                    className="bg-gray-50 border border-gray-200 text-primary font-black uppercase tracking-wider text-[10px] py-2.5 px-4 rounded-xl outline-none focus:ring-4 focus:ring-primary/10 transition-all appearance-none cursor-pointer"
+                    className="w-24"
                   >
                     {selectableYears.map(y => <option key={y} value={y}>{y}</option>)}
-                  </select>
+                  </AdminSelect>
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => setCalendarDate(subMonths(calendarDate, 1))} className="p-2.5 bg-gray-50 rounded-xl text-primary hover:bg-primary hover:text-white transition-all border border-gray-200">
@@ -394,7 +410,7 @@ const LeaderAttendance = () => {
               </div>
 
               {/* Calendar grid */}
-              <div className="grid grid-cols-7 gap-5">
+              <div className="grid grid-cols-7 gap-2 sm:gap-3 md:gap-5">
                 {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map(d => (
                   <div key={d} className="text-center font-black text-gray-400 text-[9px] tracking-widest pb-3">{d}</div>
                 ))}
@@ -412,22 +428,26 @@ const LeaderAttendance = () => {
                   else if (isLeave) cellClass = "bg-cyan-50 border-cyan-100 text-[#12637E]";
                   if (isToday) cellClass = "bg-primary/8 border-primary shadow-md shadow-primary/10 text-primary";
 
+                  const matchesStatusFilter = !statusFilter
+                    || (statusFilter === "Present" && isPresent)
+                    || (statusFilter === "Absent" && !rec?.checkIn && !isHoliday && !isLeave)
+                    || (statusFilter === "Leave" && isLeave);
                   return (
-                    <motion.div
+                    <Motion.div
                       key={cell}
                       whileHover={{ y: -2, scale: 1.04 }}
-                      className={`aspect-square p-1.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-center relative cursor-default ${cellClass}`}
+                      className={`aspect-square p-1.5 rounded-2xl border-2 transition-all flex flex-col items-center justify-center relative cursor-default ${cellClass} ${matchesStatusFilter ? "" : "opacity-25"}`}
                     >
                       <span className="text-sm font-black leading-none mb-0.5">{Number(cell.split("-")[2])}</span>
                       {rec?.checkIn && !isHoliday && !isLeave && (
                         <div className="flex flex-col items-center gap-0.5 mt-1">
-                          <div className="text-[12px] font-black uppercase tracking-tight opacity-80 bg-white/60 px-1 py-0.5 rounded-full leading-none">
+                          <div className="text-[12px] font-black uppercase tracking-tight opacity-80 bg-white/30 px-1 py-0.5 rounded-full leading-none">
                             {format(new Date(rec.checkIn), "h:mm a").toLowerCase()} - {rec.checkOut ? format(new Date(rec.checkOut), "h:mm a").toLowerCase() : "…"}
                           </div>
                           {rec.breaks && rec.breaks.length > 0 && (
                             <button
                               onClick={(e) => { e.stopPropagation(); setBreakModal({ show: true, date: cell, breaks: rec.breaks, total: rec.total_break_minutes || 0 }); }}
-                              className="mt-0.5 flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-600 transition-all"
+                              className="mt-3 flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-600 transition-all"
                               title="View break history"
                             >
                               <span className="text-[10px] font-black">Break:</span>
@@ -439,27 +459,13 @@ const LeaderAttendance = () => {
                       {isHoliday && <div className="text-[7px] font-black uppercase tracking-tight truncate w-full text-center px-0.5 leading-none">Holiday</div>}
                       {isLeave && <div className="text-[7px] font-black uppercase tracking-tight leading-none">Leave</div>}
                       {isToday && <div className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-primary rounded-full" />}
-                    </motion.div>
+                    </Motion.div>
                   );
                 })}
               </div>
             </div>
           </div>
 
-          {/* Legend */}
-          <div className="bg-white/20 rounded-2xl border-2 border-dashed border-gray-200 px-8 py-5 flex flex-wrap gap-8 justify-center">
-            {[
-              { label: "Holiday", color: "bg-red-500" },
-              { label: "Present", color: "bg-green-500" },
-              { label: "Leave", color: "bg-secondary" },
-              { label: "Today", color: "bg-primary" },
-            ].map(k => (
-              <div key={k.label} className="flex items-center gap-2.5">
-                <div className={`w-2.5 h-2.5 rounded-full ${k.color} shadow-sm`} />
-                <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">{k.label}</span>
-              </div>
-            ))}
-          </div>
         </div>
 
         {/* Right Sidebar */}
@@ -532,7 +538,7 @@ const LeaderAttendance = () => {
       <AnimatePresence>
         {breakModal.show && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -568,7 +574,7 @@ const LeaderAttendance = () => {
                   const endTime = b.end ? format(new Date(b.end), "h:mm a").toLowerCase() : "Ongoing";
                   const diffMin = b.start && b.end ? Math.round((new Date(b.end) - new Date(b.start)) / 60000) : null;
                   return (
-                    <motion.div
+                    <Motion.div
                       key={idx}
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -590,11 +596,11 @@ const LeaderAttendance = () => {
                           </p>
                         )}
                       </div>
-                    </motion.div>
+                    </Motion.div>
                   );
                 })}
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -602,38 +608,49 @@ const LeaderAttendance = () => {
       {/* ── Confirmation Modal ── */}
       <AnimatePresence>
         {confirmModal.show && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-            <motion.div
+          <Motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-primary/20 p-4 backdrop-blur-md"
+          >
+            <Motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl border border-gray-150 p-8 shadow-2xl max-w-md w-full relative overflow-hidden text-left"
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="relative w-full max-w-[400px] overflow-hidden rounded-2xl border border-gray-200 bg-white p-6 text-left shadow-xl sm:p-7"
             >
-              <div className="absolute top-0 left-0 right-0 h-2 bg-amber-500" />
-              <h3 className="text-2xl font-black text-amber-600 mb-4 tracking-tight">
-                {confirmModal.title}
-              </h3>
-              <p className="text-slate-650 text-sm font-semibold leading-relaxed mb-6">
+              <div className="absolute inset-x-0 top-0 h-1.5 bg-primary" />
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/10 bg-primary/10 text-primary">
+                  <AlertTriangle size={20} />
+                </div>
+                <h3 className="text-lg font-bold tracking-tight text-gray-900">
+                  {confirmModal.title}
+                </h3>
+              </div>
+              <p className="mb-6 text-sm font-medium leading-relaxed text-secondary">
                 {confirmModal.message}
               </p>
-              <div className="flex gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row">
                 {confirmModal.title !== "Break Time Exceeded" && (
                   <button
                     onClick={() => setConfirmModal({ show: false, title: "", message: "", onConfirm: null })}
-                    className="flex-1 py-3.5 bg-gray-100 hover:bg-gray-200 text-slate-700 font-bold rounded-2xl active:scale-95 transition-all text-xs uppercase tracking-wider"
+                    className="btn btn-secondary flex-1 justify-center rounded-xl py-3 text-xs font-semibold uppercase tracking-wide"
                   >
                     Cancel
                   </button>
                 )}
                 <button
                   onClick={confirmModal.onConfirm || (() => setConfirmModal({ show: false, title: "", message: "", onConfirm: null }))}
-                  className="flex-1 py-3.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-2xl active:scale-95 transition-all text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20"
+                  className="btn btn-primary flex-1 justify-center rounded-xl py-3 text-xs font-semibold uppercase tracking-wide"
                 >
                   {confirmModal.title === "Break Time Exceeded" ? "OK" : (confirmModal.title.includes("Check-In") ? "Continue Check-In" : "Check Out Anyway")}
                 </button>
               </div>
-            </motion.div>
-          </div>
+            </Motion.div>
+          </Motion.div>
         )}
       </AnimatePresence>
     </div>

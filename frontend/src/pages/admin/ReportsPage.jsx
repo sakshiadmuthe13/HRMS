@@ -1,26 +1,23 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import AdminSelect from "../../components/AdminSelect";
 import { toast } from "react-toastify";
 import jsPDF from "jspdf";
 import { 
-  Users, 
-  UserCheck, 
-  Filter as FilterIcon, 
   Download, 
-  RefreshCcw, 
   User as UserIcon, 
   FileText, 
   Calendar, 
+  Clock3,
   Briefcase, 
-  BarChart3, 
-  ChevronRight, 
   LayoutDashboard, 
   Search, 
   AlertCircle 
 } from "lucide-react";
 import DatePicker from "../../components/DatePicker";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion } from "framer-motion";
+import { matchesReportCategory, reportRoleLabel, reportTypeForUser } from "../../utils/reportUserFilters";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -35,7 +32,7 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -44,13 +41,6 @@ const fetchJson = async (path, opts = {}) => {
 
 const apiGet = (p) => fetchJson(p);
 
-const convertYMDtoDMY = (ymd) => {
-  if (!ymd) return "";
-  const parts = ymd.split("-");
-  if (parts.length !== 3) return "";
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
-};
-
 const convertDMYtoYMD = (dmy) => {
   if (!dmy) return "";
   const parts = dmy.split("/");
@@ -58,10 +48,67 @@ const convertDMYtoYMD = (dmy) => {
   return `${parts[2]}-${parts[1]}-${parts[0]}`;
 };
 
+const REPORT_CATEGORIES = [
+  {
+    id: "employee",
+    systemRole: "employee",
+    departments: ["Technical"],
+    positions: ["Technical", "Sales Executive"],
+    label: "Employees",
+  },
+  {
+    id: "team-lead",
+    label: "Team Lead",
+  },
+  {
+    id: "tech-lead",
+    label: "Tech Lead",
+  },
+  {
+    id: "ba",
+    label: "BA",
+  },
+];
+
+const STANDARD_ROLE_FILTERS = [
+  { value: "system:employee", label: "Employee" },
+  { value: "position:Team Lead", label: "Team Lead" },
+  { value: "position:Tech Lead", label: "Tech Lead" },
+  { value: "position:BA", label: "BA" },
+  { value: "system:hr", label: "HR" },
+];
+
+const EMPLOYEE_REPORT_POSITIONS = [
+  "Sales Executive",
+  "Full Stack Developer Intern",
+  "Frontend Developer Intern",
+  "UI-UX Developer Intern",
+  "AI-Developer Intern",
+  "SDE1",
+  "SDE2",
+];
+
+const matchesRoleFilter = (user, value) => {
+  if (!value) return true;
+  if (value === "system:employee") return matchesReportCategory(user, "employee");
+  if (value.startsWith("employee-position:")) {
+    return user.role === "employee" && user.position === value.slice("employee-position:".length);
+  }
+  if (value.startsWith("system:")) return user.role === value.slice("system:".length);
+  if (value.startsWith("position:")) return user.position === value.slice("position:".length);
+  return false;
+};
+
 const ReportsPage = () => {
-  const [step, setStep] = useState(1);
-  const [selectedRole, setSelectedRole] = useState("");
+  const [selectedRole, setSelectedRole] = useState("employee");
+  const [roleFilter, setRoleFilter] = useState("");
   const [users, setUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [aggregateReports, setAggregateReports] = useState([]);
+  const [aggregateLoading, setAggregateLoading] = useState(false);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [employeeDropdownOpen, setEmployeeDropdownOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -73,45 +120,185 @@ const ReportsPage = () => {
   const [displayStartDate, setDisplayStartDate] = useState("");
   const [displayEndDate, setDisplayEndDate] = useState("");
   const [leaveStats, setLeaveStats] = useState({ paid: 0, unpaid: 0 });
+  const reportRequestRef = useRef(0);
+  const aggregateRequestRef = useRef(0);
+  const isRoleSpecificReport = ["tech-lead", "ba", "sales-executive"].includes(reportTypeForUser(selectedUser) || selectedRole);
+
+  const reportUsers = useMemo(() => {
+    const category = REPORT_CATEGORIES.find((item) => item.id === selectedRole);
+    const baseUsers = (users || []).filter((user) => {
+      if (!category) return false;
+      return matchesReportCategory(user, category.id);
+    });
+    if (!roleFilter) return baseUsers;
+    return (users || []).filter((user) => matchesRoleFilter(user, roleFilter));
+  }, [users, selectedRole, roleFilter]);
+
+  const visibleUsers = useMemo(() => {
+    if (!selectedEmployeeId) return reportUsers;
+    return reportUsers.filter((user) => user._id === selectedEmployeeId);
+  }, [reportUsers, selectedEmployeeId]);
+
+  const roleOptions = useMemo(() => {
+    const options = [...STANDARD_ROLE_FILTERS];
+    const known = new Set(options.map((option) => option.value));
+    (users || []).forEach((user) => {
+      const position = user.position?.trim();
+      if (position) {
+        const value = `position:${position}`;
+        if (!known.has(value)) {
+          options.push({ value, label: position });
+          known.add(value);
+        }
+      }
+      const role = user.role?.trim();
+      if (role) {
+        const value = `system:${role}`;
+        if (!known.has(value)) {
+          options.push({ value, label: role.charAt(0).toUpperCase() + role.slice(1) });
+          known.add(value);
+        }
+      }
+    });
+    return options;
+  }, [users]);
+
+  const activeRoleOptions = selectedRole === "employee"
+    ? EMPLOYEE_REPORT_POSITIONS.map((position) => ({ value: `employee-position:${position}`, label: position }))
+    : roleOptions;
+
+  const employeeOptions = useMemo(() => {
+    const query = employeeSearch.trim().toLowerCase();
+    if (!query) return reportUsers;
+    return reportUsers.filter((user) =>
+      `${user.name || ""} ${user.email || ""}`.toLowerCase().includes(query)
+    );
+  }, [reportUsers, employeeSearch]);
+
+  const combinedMetrics = useMemo(() => {
+    const summary = {
+      totalEmployees: reportUsers.length,
+      totalTasks: 0,
+      completedTasks: 0,
+      delayedTasks: 0,
+      totalAttendance: 0,
+      presentDays: 0,
+      absentDays: 0,
+      leaveDays: 0,
+      totalLeaves: 0,
+      totalProjects: 0,
+      workActivityEntries: 0,
+      completedWorkActivities: 0,
+    };
+    aggregateReports.forEach((report) => {
+      const performance = report.performanceSummary || {};
+      summary.totalTasks += Number(performance.totalTasks || 0);
+      summary.completedTasks += Number(performance.completedTasks || 0);
+      summary.delayedTasks += Number(performance.delayedTasks || 0);
+      summary.totalAttendance += Number(performance.totalAttendance || 0);
+      summary.presentDays += Number(performance.presentDays || 0);
+      summary.totalLeaves += (report.leaves || []).length;
+      summary.totalProjects += (report.projects || []).length;
+      summary.workActivityEntries += Number(performance.workActivityEntries || 0);
+      summary.completedWorkActivities += Number(performance.completedWorkActivities || 0);
+      (report.attendances || []).forEach((attendance) => {
+        const status = (attendance.status || "").toLowerCase();
+        if (status === "absent") summary.absentDays += 1;
+        if (status === "leave") summary.leaveDays += 1;
+      });
+    });
+    summary.attendanceRate = summary.totalAttendance
+      ? ((summary.presentDays / summary.totalAttendance) * 100).toFixed(1)
+      : "0.0";
+    summary.completionRate = summary.totalTasks
+      ? ((summary.completedTasks / summary.totalTasks) * 100).toFixed(1)
+      : "0.0";
+    return summary;
+  }, [aggregateReports, reportUsers.length]);
 
   const fetchUsers = useCallback(async () => {
+    setUsersLoading(true);
     try {
-      const endpoint = selectedRole === "employee" ? "/admin/employees" : "/admin/leaders";
-      const data = await apiGet(endpoint);
+      const data = await apiGet("/admin/management/users");
       setUsers(data || []);
     } catch {
-      toast.error("Failed to load users");
+      toast.error("Failed to load employees for reports");
+    } finally {
+      setUsersLoading(false);
     }
-  }, [selectedRole]);
+  }, []);
 
   useEffect(() => {
-    if (selectedRole) {
-      fetchUsers();
-    }
-  }, [selectedRole, fetchUsers]);
+    fetchUsers();
+  }, [fetchUsers]);
+
+  const buildReportRequest = useCallback((userToFetch, activeFilters = filters) => {
+    const params = new URLSearchParams();
+    params.append("userId", userToFetch._id);
+    const reportType = reportTypeForUser(userToFetch);
+    if (reportType) params.append("reportType", reportType);
+    if (activeFilters.startDate) params.append("startDate", activeFilters.startDate);
+    if (activeFilters.endDate) params.append("endDate", activeFilters.endDate);
+    if (activeFilters.projectStatus) params.append("projectStatus", activeFilters.projectStatus);
+    return `/admin/reports/user-data?${params}`;
+  }, [filters]);
 
   const fetchUserData = async (userToFetch = selectedUser) => {
     if (!userToFetch) {
       toast.error("Select an employee first");
       return;
     }
+    const requestId = ++reportRequestRef.current;
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.append("userId", userToFetch._id);
-      if (filters.startDate) params.append("startDate", filters.startDate);
-      if (filters.endDate) params.append("endDate", filters.endDate);
-      if (filters.projectStatus) params.append("projectStatus", filters.projectStatus);
-
-      const data = await apiGet(`/admin/reports/user-data?${params}`);
-      setReportData(data);
-      setStep(3);
+      const data = await apiGet(buildReportRequest(userToFetch));
+      if (requestId === reportRequestRef.current) setReportData(data);
     } catch {
-      toast.error("Failed to fetch user data");
+      if (requestId === reportRequestRef.current) toast.error("Failed to fetch user data");
     } finally {
-      setLoading(false);
+      if (requestId === reportRequestRef.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const requestId = ++aggregateRequestRef.current;
+    if (selectedEmployeeId || usersLoading) {
+      setAggregateReports([]);
+      setAggregateLoading(false);
+      return undefined;
+    }
+    if (!reportUsers.length) {
+      setAggregateReports([]);
+      setAggregateLoading(false);
+      return undefined;
+    }
+
+    setAggregateLoading(true);
+    let nextIndex = 0;
+    const results = new Array(reportUsers.length);
+    const worker = async () => {
+      while (nextIndex < reportUsers.length) {
+        const index = nextIndex++;
+        results[index] = await apiGet(buildReportRequest(reportUsers[index]));
+      }
+    };
+    Promise.all(Array.from({ length: Math.min(4, reportUsers.length) }, worker))
+      .then(() => {
+        if (requestId === aggregateRequestRef.current) setAggregateReports(results);
+      })
+      .catch(() => {
+        if (requestId === aggregateRequestRef.current) {
+          setAggregateReports([]);
+          toast.error("Failed to load combined report data");
+        }
+      })
+      .finally(() => {
+        if (requestId === aggregateRequestRef.current) setAggregateLoading(false);
+      });
+    return () => {
+      if (requestId === aggregateRequestRef.current) aggregateRequestRef.current += 1;
+    };
+  }, [reportUsers, selectedEmployeeId, usersLoading, filters.startDate, filters.endDate, filters.projectStatus, buildReportRequest]);
 
   useEffect(() => {
     const run = async () => {
@@ -135,7 +322,7 @@ const ReportsPage = () => {
       try {
         const info = await apiGet(`/admin/users/${reportData.user._id}/leave-info`);
         if (info && typeof info.leaveAllowance === "number") allowance = info.leaveAllowance;
-      } catch {}
+      } catch { /* Keep the existing report when a refresh fails. */ }
       const paid = Math.min(used, allowance);
       const unpaid = Math.max(0, used - allowance);
       setLeaveStats({ paid, unpaid });
@@ -148,12 +335,12 @@ const ReportsPage = () => {
     const doc = new jsPDF();
     let yPosition = 20;
     doc.setFontSize(18);
-    doc.text("Employee Performance Report", 20, yPosition);
+    doc.text(`${reportData.user.position || "Employee"} Performance Report`, 20, yPosition);
     yPosition += 10;
     doc.setFontSize(14);
     doc.text(`Name: ${reportData.user.name}`, 20, yPosition);
     yPosition += 10;
-    doc.text(`Role: ${reportData.user.role}`, 20, yPosition);
+    doc.text(`Role: ${reportRoleLabel(reportData.user)}`, 20, yPosition);
     yPosition += 10;
     doc.text(`Email: ${reportData.user.email}`, 20, yPosition);
     yPosition += 10;
@@ -192,6 +379,28 @@ const ReportsPage = () => {
       doc.text(`${index + 1}. ${project.name} - ${project.status}`, 20, yPosition);
       yPosition += 8;
     });
+    if (isRoleSpecificReport) {
+      yPosition += 10;
+      if (yPosition > 260) { doc.addPage(); yPosition = 20; }
+      doc.setFontSize(16);
+      doc.text("Work Activity", 20, yPosition);
+      yPosition += 10;
+      doc.setFontSize(10);
+      const activityRows = (reportData.workLogs || []).flatMap((log) =>
+        (log.entries || []).map((entry) => ({ ...entry, date: log.date }))
+      );
+      activityRows.slice(0, 30).forEach((entry) => {
+        if (yPosition > 275) { doc.addPage(); yPosition = 20; }
+        const activityText = `${entry.date} | ${entry.timeSlot} | ${entry.activity} | ${entry.status}`;
+        const wrapped = doc.splitTextToSize(activityText, 170);
+        doc.text(wrapped, 20, yPosition);
+        yPosition += wrapped.length * 5 + 2;
+      });
+      if (!activityRows.length) {
+        doc.text("No work activity entries found for this reporting period.", 20, yPosition);
+        yPosition += 8;
+      }
+    }
     yPosition += 15;
     doc.setFontSize(16);
     doc.text("Performance Summary", 20, yPosition);
@@ -210,250 +419,388 @@ const ReportsPage = () => {
     toast.success("PDF downloaded successfully!");
   };
 
-  const resetSelection = () => {
-    setStep(1);
-    setSelectedRole("");
+  const clearReportFilters = () => {
+    reportRequestRef.current += 1;
+    aggregateRequestRef.current += 1;
+    setRoleFilter("");
+    setSelectedEmployeeId("");
+    setEmployeeSearch("");
+    setEmployeeDropdownOpen(false);
     setSelectedUser(null);
     setReportData(null);
     setFilters({ startDate: "", endDate: "", projectStatus: "" });
     setDisplayStartDate("");
     setDisplayEndDate("");
+    setLoading(false);
+  };
+
+  const selectReport = (reportId) => {
+    clearReportFilters();
+    setSelectedRole(reportId);
+  };
+
+  const selectEmployee = (user) => {
+    reportRequestRef.current += 1;
+    aggregateRequestRef.current += 1;
+    setSelectedEmployeeId(user?._id || "");
+    setEmployeeSearch(user?.name || "");
+    setEmployeeDropdownOpen(false);
+    setSelectedUser(user || null);
+    setReportData(null);
+    if (user) fetchUserData(user);
   };
 
   return (
     <div className="min-h-screen bg-background text-primary animate-fadeIn">
-      <div className="max-w-6xl mx-auto w-full">
-        {/* Header */}
-        <div className="mb-10">
-          <h2 className="text-4xl font-black text-primary tracking-tight mb-2 flex items-center gap-3">
-            <BarChart3 size={32} className="text-primary" />
-            Intelligence Reports
-          </h2>
-          <p className="text-secondary font-medium opacity-80">Generate comprehensive performance and data audit reports.</p>
+      <div className="w-full space-y-5">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-text sm:text-3xl">Reports</h2>
         </div>
 
-        <AnimatePresence mode="wait">
-          {step === 1 && (
-            <motion.div 
-              key="step1"
-              initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
-              className="bg-white rounded-[2.5rem] p-8 shadow-xl shadow-primary/5 border border-gray-200"
-            >
-              <h3 className="text-2xl font-black text-primary mb-8 tracking-tight">Select Organizational Role</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {[
-                  { id: 'employee', label: 'Employees', icon: Users, desc: 'Performance metrics for technical staff', color: 'bg-primary' },
-                  { id: 'leader', label: 'Team Leaders', icon: UserCheck, desc: 'Leadership and project management data', color: 'bg-[var(--color-secondary)]' }
-                ].map((role) => (
-                  <button
-                    key={role.id}
-                    onClick={() => { setSelectedRole(role.id); setStep(2); }}
-                    className="flex flex-col items-start text-left p-8 rounded-[2rem] bg-gray-50 border border-gray-200 hover:border-primary hover:bg-white transition-all group relative overflow-hidden"
-                  >
-                    <div className={`p-4 rounded-2xl ${role.color} text-white mb-6 group-hover:scale-110 transition-transform`}>
-                      <role.icon size={32} />
-                    </div>
-                    <h4 className="text-xl font-black text-primary mb-2">{role.label}</h4>
-                    <p className="text-secondary font-medium text-sm opacity-70">{role.desc}</p>
-                    <div className="absolute top-8 right-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <ChevronRight size={24} className="text-primary" />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Report categories">
+          {REPORT_CATEGORIES.map((report) => {
+            const active = selectedRole === report.id;
+            return (
+              <button
+                key={report.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectReport(report.id)}
+                className={`rounded-full border px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+                  active
+                    ? "border-primary bg-primary text-white shadow-sm"
+                    : "border-gray-200 bg-white text-secondary hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                }`}
+              >
+                {report.id === "employee" ? "Employee" : report.label}
+              </button>
+            );
+          })}
+        </div>
 
-          {step === 2 && (
-            <motion.div 
-              key="step2"
-              initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
-              className="bg-white rounded-[2.5rem] p-8 shadow-xl shadow-primary/5 border border-gray-200"
+        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm shadow-primary/5 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold text-primary">{REPORT_CATEGORIES.find((item) => item.id === selectedRole)?.label} Report</h3>
+              <p className="mt-1 text-sm text-secondary">Filter the employee list to view combined or individual report data.</p>
+            </div>
+            <button
+              type="button"
+              onClick={clearReportFilters}
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/5"
             >
-              <div className="flex items-center justify-between mb-8">
-                <div>
-                  <h3 className="text-2xl font-black text-primary tracking-tight">Audit Source: {selectedRole === 'employee' ? 'Employee Index' : 'Leadership Registry'}</h3>
-                  <p className="text-secondary font-medium opacity-60">Select an individual to initiate data aggregation.</p>
-                </div>
-                <button onClick={resetSelection} className="px-6 py-3 font-bold text-secondary hover:text-primary transition-all">Back</button>
+              Clear filters
+            </button>
+          </div>
+          <div className={`grid grid-cols-1 gap-3 ${selectedRole === "employee" ? "md:grid-cols-2" : "md:grid-cols-1"}`}>
+            {selectedRole === "employee" && (
+              <div className="space-y-1.5">
+                <label htmlFor="reports-role-filter" className="text-xs font-semibold uppercase tracking-wide text-secondary">Select Role</label>
+                <AdminSelect
+                  id="reports-role-filter"
+                  value={roleFilter}
+                  onChange={(event) => {
+                    reportRequestRef.current += 1;
+                    aggregateRequestRef.current += 1;
+                    setRoleFilter(event.target.value);
+                    setSelectedEmployeeId("");
+                    setEmployeeSearch("");
+                    setEmployeeDropdownOpen(false);
+                    setSelectedUser(null);
+                    setReportData(null);
+                    setLoading(false);
+                  }}
+                  className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
+                >
+                  <option value="">Select Position</option>
+                  {activeRoleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </AdminSelect>
               </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[60vh] overflow-y-auto no-scrollbar pr-2">
-                {users.map((user) => (
-                  <button
-                    key={user._id}
-                    onClick={() => { setSelectedUser(user); fetchUserData(user); }}
-                    className="flex items-center gap-4 p-5 rounded-2xl bg-gray-50 border border-gray-200 hover:border-primary hover:bg-white transition-all text-left group"
-                  >
-                    <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-black">
-                      {user.name.charAt(0)}
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-primary group-hover:text-primary">{user.name}</h4>
-                      <p className="text-xs text-secondary font-medium truncate w-32 md:w-40">{user.email}</p>
-                      <span className="text-[10px] font-black uppercase text-primary/60 tracking-widest">{user.position || user.role}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-
-          {step === 3 && selectedUser && (
-            <motion.div 
-              key="step3"
-              initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-              className="space-y-8"
-            >
-              {/* Filter Dashboard */}
-              <div className="bg-white rounded-[2.5rem] p-8 shadow-xl shadow-primary/5 border border-gray-200">
-                <div className="flex flex-col md:flex-row gap-6 items-end">
-                  <div className="flex-1 space-y-1.5">
-                    <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Reporting Period (Start)</label>
-                    <DatePicker 
-                      value={displayStartDate} 
-                      onChange={(val) => {
-                        setDisplayStartDate(val);
-                        setFilters({ ...filters, startDate: convertDMYtoYMD(val) });
-                      }} 
-                    />
-                  </div>
-                  <div className="flex-1 space-y-1.5">
-                    <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Reporting Period (End)</label>
-                    <DatePicker 
-                      value={displayEndDate} 
-                      onChange={(val) => {
-                        setDisplayEndDate(val);
-                        setFilters({ ...filters, endDate: convertDMYtoYMD(val) });
-                      }} 
-                    />
-                  </div>
-                  <div className="flex-1 space-y-1.5">
-                    <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Lifecycle Status</label>
-                    <select
-                      value={filters.projectStatus}
-                      onChange={(e) => setFilters({ ...filters, projectStatus: e.target.value })}
-                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl text-primary font-medium focus:ring-4 focus:ring-primary/10 focus:border-primary outline-none transition-all"
-                    >
-                      <option value="">All Statuses</option>
-                      <option value="Planning">Planning</option>
-                      <option value="In Progress">In Progress</option>
-                      <option value="Completed">Completed</option>
-                      <option value="On Hold">On Hold</option>
-                    </select>
-                  </div>
-                  <div className="flex gap-2">
+            )}
+            <div className={`relative space-y-1.5 ${selectedRole !== "employee" ? "max-w-xl" : ""}`}>
+              <label htmlFor="reports-employee-filter" className="text-xs font-semibold uppercase tracking-wide text-secondary">Select Employee</label>
+              <div className="relative">
+                <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
+                <input
+                  id="reports-employee-filter"
+                  type="text"
+                  role="combobox"
+                  aria-expanded={employeeDropdownOpen}
+                  aria-controls="reports-employee-options"
+                  aria-autocomplete="list"
+                  autoComplete="off"
+                  placeholder="All Employees"
+                  value={employeeSearch}
+                  onFocus={() => setEmployeeDropdownOpen(true)}
+                  onBlur={() => setEmployeeDropdownOpen(false)}
+                  onChange={(event) => {
+                    reportRequestRef.current += 1;
+                    setEmployeeSearch(event.target.value);
+                    setSelectedEmployeeId("");
+                    setSelectedUser(null);
+                    setReportData(null);
+                    setLoading(false);
+                    setEmployeeDropdownOpen(true);
+                  }}
+                  className="h-11 w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-sm text-primary outline-none transition placeholder:text-black focus:border-primary focus:ring-2 focus:ring-primary/10"
+                />
+                {employeeDropdownOpen && (
+                  <div id="reports-employee-options" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg">
                     <button
                       type="button"
-                      onClick={() => fetchUserData()}
-                      disabled={loading}
-                      aria-label="Search report"
-                      title={loading ? "Loading report…" : "Search report"}
-                      className="p-4 bg-primary text-white rounded-2xl hover:bg-[var(--color-secondary)] transition-all shadow-lg shadow-primary/20 disabled:opacity-60 disabled:cursor-wait"
+                      role="option"
+                      aria-selected={!selectedEmployeeId}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectEmployee(null)}
+                      className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-primary transition hover:bg-primary/5"
                     >
-                      <Search size={24} />
+                      All Employees
                     </button>
-                    <button onClick={generatePDF} className="p-4 bg-[var(--color-secondary)] text-white rounded-2xl hover:bg-primary transition-all shadow-lg shadow-[0_12px_30px_rgba(26,157,194,0.2)]">
-                      <Download size={24} />
-                    </button>
-                    <button onClick={resetSelection} className="p-4 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all">
-                      <RefreshCcw size={24} />
-                    </button>
+                    {employeeOptions.map((user) => (
+                      <button
+                        key={user._id}
+                        type="button"
+                        role="option"
+                        aria-selected={selectedEmployeeId === user._id}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectEmployee(user)}
+                        className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-primary/5"
+                      >
+                        <span className="block text-sm font-medium text-primary">{user.name}</span>
+                        <span className="block truncate text-xs text-secondary">{user.email}</span>
+                      </button>
+                    ))}
+                    {!employeeOptions.length && <p className="px-3 py-3 text-sm text-secondary">No matching employees found.</p>}
                   </div>
-                </div>
+                )}
               </div>
+            </div>
+          </div>
+        </section>
 
+        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm shadow-primary/5">
+          <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 sm:px-5">
+            <h3 className="font-semibold text-primary">Employee Registry</h3>
+            <span className="rounded-full bg-primary/5 px-3 py-1 text-xs font-semibold text-primary">{visibleUsers.length} employees</span>
+          </div>
+          <div className="max-h-[390px] overflow-auto">
+            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-secondary shadow-[0_1px_0_#e2e8f0]">
+                <tr>
+                  <th className="px-4 py-3">Employee Name</th>
+                  <th className="px-4 py-3">Employee ID</th>
+                  <th className="px-4 py-3">Department</th>
+                  <th className="px-4 py-3">Position</th>
+                  <th className="px-4 py-3">User Role</th>
+                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {usersLoading ? (
+                  <tr><td colSpan="7" className="px-4 py-10 text-center text-secondary">Loading employees…</td></tr>
+                ) : visibleUsers.map((user) => (
+                  <tr
+                    key={user._id}
+                    onClick={() => selectEmployee(user)}
+                    onKeyDown={(event) => { if (event.key === "Enter") selectEmployee(user); }}
+                    tabIndex={0}
+                    aria-selected={selectedEmployeeId === user._id}
+                    className={`cursor-pointer transition hover:bg-primary/[0.035] ${selectedEmployeeId === user._id ? "bg-primary/[0.07]" : "bg-white"}`}
+                  >
+                    <td className="px-4 py-3 font-semibold text-primary">{user.name}</td>
+                    <td className="px-4 py-3 text-secondary">{user.employeeId || user._id}</td>
+                    <td className="px-4 py-3 text-secondary">{user.department || "—"}</td>
+                    <td className="px-4 py-3 text-primary">{user.position || "—"}</td>
+                    <td className="px-4 py-3"><span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{reportRoleLabel(user)}</span></td>
+                    <td className="px-4 py-3 text-secondary">{user.email}</td>
+                    <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.isActive === false ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{user.isActive === false ? "Inactive" : "Active"}</span></td>
+                  </tr>
+                ))}
+                {!usersLoading && !visibleUsers.length && (
+                  <tr><td colSpan="7" className="px-4 py-10 text-center text-secondary">No employees match the selected filters.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm shadow-primary/5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] sm:p-5">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-secondary">Reporting Period (Start)</label>
+            <DatePicker value={displayStartDate} onChange={(value) => { setDisplayStartDate(value); setFilters((current) => ({ ...current, startDate: convertDMYtoYMD(value) })); }} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-secondary">Reporting Period (End)</label>
+            <DatePicker value={displayEndDate} onChange={(value) => { setDisplayEndDate(value); setFilters((current) => ({ ...current, endDate: convertDMYtoYMD(value) })); }} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-secondary">Project Status</label>
+            <AdminSelect value={filters.projectStatus} onChange={(event) => setFilters((current) => ({ ...current, projectStatus: event.target.value }))} className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/10">
+              <option value="">All Statuses</option>
+              <option value="Planning">Planning</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+              <option value="On Hold">On Hold</option>
+            </AdminSelect>
+          </div>
+          <div className="flex items-end gap-2">
+            <button type="button" onClick={() => selectedUser ? fetchUserData(selectedUser) : null} disabled={!selectedUser || loading} title="Refresh individual report" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--color-secondary)] disabled:cursor-not-allowed disabled:opacity-50"><Search size={17} /> Refresh</button>
+            {selectedUser && <button type="button" onClick={generatePDF} disabled={!reportData} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[var(--color-secondary)] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary disabled:opacity-50"><Download size={17} /> PDF</button>}
+          </div>
+        </section>
+
+        {selectedUser ? reportData ? (
+            <Motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="w-full min-w-0 space-y-5">
               {reportData && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="grid w-full min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
                   {/* Performance Snapshot */}
-                  <div className="bg-primary p-8 rounded-[2.5rem] shadow-2xl text-white relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-10 opacity-10">
-                      <LayoutDashboard size={140} />
+                  <div className="relative order-1 min-w-0 overflow-hidden rounded-2xl bg-primary p-5 text-white shadow-sm sm:p-6">
+                    <div className="pointer-events-none absolute right-4 top-4 opacity-[0.08] sm:right-6 sm:top-6">
+                      <LayoutDashboard size={100} />
                     </div>
-                    <h3 className="text-xl font-black mb-8 flex items-center gap-2">
+                    <h3 className="relative z-10 mb-5 flex items-center gap-2 text-lg font-bold sm:text-xl">
                       <FileText size={20} />
-                      Performance Intelligence
+                      {REPORT_CATEGORIES.find((item) => item.id === selectedRole)?.label || "Performance Intelligence"}
                     </h3>
-                    <div className="grid grid-cols-2 gap-6 relative z-10">
+                    <div className={`relative z-10 grid ${isRoleSpecificReport ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"} gap-3 sm:gap-4`}>
                       {[
                         { label: 'Tasks Assigned', val: reportData.performanceSummary.totalTasks },
                         { label: 'Finalized', val: reportData.performanceSummary.completedTasks },
                         { label: 'Delayed', val: reportData.performanceSummary.delayedTasks },
-                        { label: 'Check-ins', val: reportData.performanceSummary.totalAttendance }
+                        { label: 'Check-ins', val: reportData.performanceSummary.totalAttendance },
+                        ...(isRoleSpecificReport ? [
+                          { label: 'Work Activities', val: reportData.performanceSummary.workActivityEntries || 0 },
+                          { label: 'Activities Completed', val: reportData.performanceSummary.completedWorkActivities || 0 }
+                        ] : [])
                       ].map((item, idx) => (
-                        <div key={idx} className="bg-white/10 p-5 rounded-2xl border border-gray-200/5">
-                          <div className="text-[10px] font-black opacity-60 uppercase tracking-widest mb-1">{item.label}</div>
-                          <div className="text-3xl font-black">{item.val}</div>
+                        <div key={idx} className="min-w-0 rounded-xl border border-white/10 bg-white/10 p-3 sm:p-4">
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-white/70">{item.label}</div>
+                          <div className="text-2xl font-bold sm:text-3xl">{item.val}</div>
                         </div>
                       ))}
                     </div>
                   </div>
 
+                  {isRoleSpecificReport && (
+                    <div className="order-3 min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-2">
+                      <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary sm:text-xl">
+                        <Clock3 size={20} />
+                        Work Activity Log
+                      </h3>
+                      <div className="max-h-80 overflow-auto rounded-xl border border-gray-200">
+                        <table className="w-full min-w-[680px] text-left text-sm">
+                          <thead className="sticky top-0 z-10 bg-gray-50 text-xs uppercase tracking-wide text-secondary">
+                            <tr>
+                              <th className="px-4 py-3">Date / Time Slot</th>
+                              <th className="px-4 py-3">Activity</th>
+                              <th className="px-4 py-3">Project / Task</th>
+                              <th className="px-4 py-3">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {(reportData.workLogs || []).flatMap((log) =>
+                              (log.entries || []).map((entry, index) => ({
+                                ...entry,
+                                reportDate: log.date,
+                                rowKey: entry._id || `${log.date}-${index}`
+                              }))
+                            ).map((entry) => (
+                              <tr key={entry.rowKey} className="align-top text-primary">
+                                <td className="whitespace-nowrap px-4 py-3">
+                                  <div className="font-semibold">{new Date(`${entry.reportDate}T00:00:00`).toLocaleDateString()}</div>
+                                  <div className="mt-1 text-xs text-secondary">{entry.timeSlot}</div>
+                                </td>
+                                <td className="max-w-md px-4 py-3">{entry.activity}</td>
+                                <td className="px-4 py-3 text-secondary">
+                                  {entry.project?.name || entry.task?.description || "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-4 py-3">
+                                  <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{entry.status}</span>
+                                </td>
+                              </tr>
+                            ))}
+                            {!(reportData.workLogs || []).some((log) => (log.entries || []).length > 0) && (
+                              <tr>
+                                <td colSpan="4" className="px-4 py-8 text-center text-secondary">
+                                  No work activity entries found for this reporting period.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Profile Context */}
-                  <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200">
-                    <h3 className="text-xl font-black mb-8 text-primary flex items-center gap-2">
+                  <div className="order-2 min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+                    <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary sm:text-xl">
                       <UserIcon size={20} />
                       Profile Metadata
                     </h3>
-                    <div className="space-y-4">
+                    <div className="space-y-1">
                       {[
                         { label: 'Full Name', val: reportData.user.name },
                         { label: 'Primary Email', val: reportData.user.email },
                         { label: 'Designation', val: reportData.user.position || 'Standard Personnel' },
-                        { label: 'Administrative Role', val: reportData.user.role }
+                        { label: 'Administrative Role', val: reportRoleLabel(reportData.user) }
                       ].map((info, idx) => (
-                        <div key={idx} className="flex items-center justify-between py-3 border-b border-gray-200 last:border-0">
-                          <span className="text-xs font-bold text-secondary uppercase tracking-widest">{info.label}</span>
-                          <span className="text-sm font-bold text-primary">{info.val}</span>
+                        <div key={idx} className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] items-start gap-3 border-b border-gray-100 py-3 last:border-0 sm:gap-5">
+                          <span className="break-words text-[11px] font-semibold uppercase tracking-wide text-secondary sm:text-xs">{info.label}</span>
+                          <span className="min-w-0 break-words text-right text-sm font-semibold capitalize text-primary">{info.val || "—"}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
                   {/* Attendance Log */}
-                  <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200">
-                    <h3 className="text-xl font-black mb-6 text-primary flex items-center gap-2">
+                  <div className="order-4 min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+                    <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary sm:text-xl">
                       <Calendar size={20} />
                       Chronological Logs
                     </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 h-64 overflow-y-auto no-scrollbar pr-2">
-                      {reportData.attendances.map((att, idx) => (
-                        <div key={idx} className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex flex-col items-center">
-                          <span className="text-[10px] font-bold text-secondary">{new Date(att.date).toLocaleDateString()}</span>
-                          <span className={`text-[9px] font-black uppercase mt-1 ${att.status.toLowerCase() === 'present' ? 'text-green-600' : 'text-amber-600'}`}>{att.status}</span>
+                    <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+                      {(reportData.attendances || []).map((att, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-slate-50 px-3.5 py-3 sm:px-4">
+                          <span className="text-sm font-medium text-primary">{new Date(att.date).toLocaleDateString()}</span>
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${att.status.toLowerCase() === 'present' || att.status.toLowerCase() === 'over-time' ? 'bg-emerald-50 text-emerald-700' : att.status.toLowerCase() === 'leave' ? 'bg-amber-50 text-amber-700' : 'bg-slate-200 text-slate-700'}`}>{att.status}</span>
                         </div>
                       ))}
+                      {!(reportData.attendances || []).length && <div className="flex min-h-36 items-center justify-center rounded-xl border border-dashed border-gray-200 text-sm text-secondary">No attendance records found.</div>}
                     </div>
                   </div>
 
                   {/* Leave Audit */}
-                  <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200">
-                    <h3 className="text-xl font-black mb-6 text-primary flex items-center gap-2">
+                  <div className="order-5 min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+                    <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary sm:text-xl">
                       <AlertCircle size={20} />
                       Absence Audit
                     </h3>
-                    <div className="space-y-3 h-64 overflow-y-auto no-scrollbar pr-2">
-                      {reportData.leaves.map((leave, idx) => (
+                    <div className="max-h-[360px] min-h-36 space-y-2 overflow-y-auto pr-1">
+                      {(reportData.leaves || []).map((leave, idx) => (
                         <div key={idx} className="p-4 rounded-2xl bg-gray-50 border border-gray-200 flex justify-between items-start">
                           <div>
                             <div className="font-bold text-primary text-sm">{leave.reason}</div>
-                            <div className="text-[10px] text-secondary font-medium">{new Date(leave.fromDate).toLocaleDateString()} — {new Date(leave.toDate).toLocaleDateString()}</div>
+                          <div className="mt-1 text-xs font-medium text-secondary">{new Date(leave.fromDate).toLocaleDateString()} — {new Date(leave.toDate).toLocaleDateString()}</div>
                           </div>
                           <span className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase border ${
                             leave.status.toLowerCase() === 'approved' ? 'bg-green-50 text-green-600 border-green-200' : 'bg-amber-50 text-amber-600 border-amber-200'
                           }`}>{leave.status}</span>
                         </div>
                       ))}
+                      {!(reportData.leaves || []).length && <div className="flex min-h-36 items-center justify-center rounded-xl border border-dashed border-gray-200 px-4 text-center text-sm text-secondary">No absence records are available for this employee.</div>}
                     </div>
                   </div>
 
                   {/* Project Allocations */}
-                  <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200 lg:col-span-2">
-                    <h3 className="text-xl font-black mb-8 text-primary flex items-center gap-2">
+                  <div className="order-6 w-full min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-2">
+                    <h3 className="mb-5 flex items-center gap-2 text-lg font-bold text-primary sm:text-xl">
                       <Briefcase size={20} />
                       Project Allocation Matrix
                     </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       {reportData.projects.map((project, idx) => (
                         <div key={idx} className="p-6 rounded-[2rem] bg-gray-50 border border-gray-200 hover:border-primary/30 transition-all">
                           <div className="flex justify-between items-start mb-4">
@@ -477,9 +824,54 @@ const ReportsPage = () => {
                   </div>
                 </div>
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </Motion.div>
+        ) : (
+          <section className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-secondary shadow-sm">
+            {loading ? "Loading individual report…" : "Select Refresh to load this employee report again."}
+          </section>
+        ) : (
+          <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm shadow-primary/5 sm:p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-semibold text-primary">Combined Report Data</h3>
+                <p className="mt-1 text-sm text-secondary">Metrics aggregated from {reportUsers.length} matching employees.</p>
+              </div>
+              {aggregateLoading && <span className="text-sm font-medium text-secondary">Loading report data…</span>}
+            </div>
+            {aggregateLoading ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, index) => <div key={index} className="h-24 animate-pulse rounded-xl bg-slate-100" />)}
+              </div>
+            ) : !reportUsers.length ? (
+              <div className="rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-secondary">No report data is available for the selected filters.</div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {[
+                  { label: "Employees", value: combinedMetrics.totalEmployees },
+                  { label: "Attendance Check-ins", value: combinedMetrics.totalAttendance },
+                  { label: "Present Days", value: combinedMetrics.presentDays },
+                  { label: "Absent Days", value: combinedMetrics.absentDays },
+                  { label: "Leave Days", value: combinedMetrics.leaveDays },
+                  { label: "Tasks Assigned", value: combinedMetrics.totalTasks },
+                  { label: "Tasks Completed", value: combinedMetrics.completedTasks },
+                  { label: "Delayed Tasks", value: combinedMetrics.delayedTasks },
+                  { label: "Project Assignments", value: combinedMetrics.totalProjects },
+                  { label: "Attendance Rate", value: `${combinedMetrics.attendanceRate}%` },
+                  { label: "Task Completion Rate", value: `${combinedMetrics.completionRate}%` },
+                  ...(combinedMetrics.workActivityEntries ? [
+                    { label: "Work Activities", value: combinedMetrics.workActivityEntries },
+                    { label: "Activities Completed", value: combinedMetrics.completedWorkActivities },
+                  ] : []),
+                ].map((metric) => (
+                  <div key={metric.label} className="rounded-xl border border-gray-200 bg-slate-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-secondary">{metric.label}</p>
+                    <p className="mt-2 text-2xl font-bold text-primary">{metric.value}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

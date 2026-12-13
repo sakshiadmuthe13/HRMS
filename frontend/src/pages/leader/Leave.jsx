@@ -1,10 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { parseISO, differenceInCalendarDays, startOfYear, endOfYear, max as dateMax, min as dateMin, format } from "date-fns";
-import { Info, Calendar, Plus, FileText, CheckCircle2, XCircle, AlertTriangle, ArrowRight, History } from "lucide-react";
+import { Info, Calendar, Plus, FileText, CheckCircle2, XCircle, AlertTriangle, ArrowRight, History, Search } from "lucide-react";
 import DatePicker from "../../components/DatePicker";
+import AdminSelect from "../../components/AdminSelect";
+import { LEAVE_TYPES } from "../../utils/leaveTypes";
+import { clearCurrentDashboardFilter } from "../../utils/dashboardNavigation";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
+const DEFAULT_DEPARTMENTS = ["Technical", "Sales", "HR"];
 
 const fetchJson = async (path, opts = {}) => {
   const token = localStorage.getItem("token") || sessionStorage.getItem("token");
@@ -20,7 +24,9 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch {
+      // Use the raw response body as the error message when it is not JSON.
+    }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -72,13 +78,24 @@ const calcApprovedDaysThisYear = (leaves) => {
   return total;
 };
 
-const LeaderLeaves = () => {
+const LeaderLeaves = ({ initialPeriod = "current" }) => {
+  const [activeSection, setActiveSection] = useState("personal");
   const [leaves, setLeaves] = useState([]);
+  const [teamLeaves, setTeamLeaves] = useState([]);
   const [leaveAllowance, setLeaveAllowance] = useState(12);
   const [remainingPaid, setRemainingPaid] = useState(12);
   const [approvedUsedDays, setApprovedUsedDays] = useState(null);
   const [unpaidUsedDays, setUnpaidUsedDays] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [teamLeavesLoading, setTeamLeavesLoading] = useState(false);
+  const [teamLeavesError, setTeamLeavesError] = useState("");
+  const [teamLeaveSearch, setTeamLeaveSearch] = useState("");
+  const [teamLeaveStatus, setTeamLeaveStatus] = useState("All");
+  const [teamLeavePeriod, setTeamLeavePeriod] = useState(initialPeriod);
+  const [teamLeaveDepartment, setTeamLeaveDepartment] = useState("All");
+  const [teamLeaveType, setTeamLeaveType] = useState("All");
+  const [teamLeaveDateFrom, setTeamLeaveDateFrom] = useState("");
+  const [teamLeaveDateTo, setTeamLeaveDateTo] = useState("");
   const [form, setForm] = useState({ fromDate: "", toDate: "", reason: "", halfDay: false, halfDayType: "first_half" });
   const [editing, setEditing] = useState(null);
   const [editForm, setEditForm] = useState({ fromDate: "", toDate: "", reason: "", id: "", halfDay: false, halfDayType: "first_half" });
@@ -86,6 +103,13 @@ const LeaderLeaves = () => {
   const [modal, setModal] = useState({ show: false, type: "", message: "", onConfirm: null });
 
   useEffect(() => { fetchMyLeaves(); }, []);
+  useEffect(() => {
+    if (activeSection === "team") fetchTeamLeaves();
+  }, [activeSection]);
+
+  useEffect(() => {
+    setTeamLeavePeriod(initialPeriod || "current");
+  }, [initialPeriod]);
 
   const fetchMyLeaves = async () => {
     try {
@@ -100,6 +124,20 @@ const LeaderLeaves = () => {
       setRemainingPaid(Math.max(0, allowance - used));
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
+  };
+
+  const fetchTeamLeaves = async () => {
+    try {
+      setTeamLeavesLoading(true);
+      setTeamLeavesError("");
+      const result = await apiGet("/leader/leave/team");
+      setTeamLeaves(Array.isArray(result) ? result : []);
+    } catch (err) {
+      console.error("Failed to fetch team leave requests:", err);
+      setTeamLeavesError(err.message || "Failed to fetch team leave requests");
+    } finally {
+      setTeamLeavesLoading(false);
+    }
   };
 
   const apply = async () => {
@@ -179,81 +217,175 @@ const LeaderLeaves = () => {
   const approvedUsed = approvedUsedDays ?? calcApprovedDaysThisYear(leaves);
   const paidUsed = Math.min(approvedUsed, leaveAllowance);
   const unpaidUsed = unpaidUsedDays ?? Math.max(0, approvedUsed - leaveAllowance);
+  const todayKey = format(new Date(), "yyyy-MM-dd");
+  const teamLeaveDepartments = [
+    ...new Set([
+      ...DEFAULT_DEPARTMENTS,
+      ...teamLeaves.map((leave) => leave.user?.department).filter(Boolean),
+    ]),
+  ].sort();
+  const teamLeaveTypes = [
+    ...new Set([
+      ...LEAVE_TYPES,
+      ...teamLeaves.map((leave) => leave.leaveType).filter(Boolean),
+    ]),
+  ].sort();
+  const filteredTeamLeaves = teamLeaves.filter((leave) => {
+    const employee = leave.user || {};
+    const search = teamLeaveSearch.trim().toLowerCase();
+    const matchesSearch = !search || [
+      employee.name,
+      employee.employeeId,
+      employee.department,
+      employee.position,
+      leave.leaveType,
+      leave.reason,
+    ].some((value) => String(value || "").toLowerCase().includes(search));
+    const fromDate = String(leave.fromDate || "").slice(0, 10);
+    const toDate = String(leave.toDate || "").slice(0, 10);
+    const isApproved = leave.status === "Approved";
+    const matchesPeriod = teamLeavePeriod === "current"
+      ? isApproved && fromDate <= todayKey && toDate >= todayKey
+      : teamLeavePeriod === "upcoming"
+        ? isApproved && fromDate > todayKey
+        : teamLeavePeriod === "approved"
+          ? isApproved
+          : true;
+    const matchesDates = (!teamLeaveDateFrom || toDate >= teamLeaveDateFrom)
+      && (!teamLeaveDateTo || fromDate <= teamLeaveDateTo);
+    const matchesDepartment = teamLeaveDepartment === "All" || employee.department === teamLeaveDepartment;
+    const matchesType = teamLeaveType === "All" || leave.leaveType === teamLeaveType;
+    return matchesSearch
+      && matchesPeriod
+      && matchesDates
+      && matchesDepartment
+      && matchesType
+      && (teamLeaveStatus === "All" || leave.status === teamLeaveStatus);
+  });
 
   return (
-    <div className="animate-fadeIn space-y-12 max-w-7xl mx-auto">
+    <div className="animate-fadeIn space-y-6 max-w-6xl mx-auto">
 
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-10 animate-slideUp">
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 animate-slideUp">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary shrink-0">
             <FileText size={28} />
           </div>
           <div>
-            <h2 className="text-5xl font-black text-primary tracking-tighter mb-3 leading-tight">My Leaves</h2>
-            <div className="inline-flex items-center gap-3 text-secondary/80 font-bold text-sm bg-white px-5 py-2.5 rounded-2xl shadow-sm border border-gray-100">
-              <Calendar size={18} className="text-primary" />
+            <h2 className="text-4xl sm:text-5xl font-black text-primary tracking-tighter mb-2 leading-tight">Leave Management</h2>
+            <div className="inline-flex items-center gap-2.5 text-secondary/80 font-bold text-sm bg-white px-4 py-2 rounded-2xl shadow-sm border border-gray-100">
+              <Calendar size={17} className="text-primary" />
               {format(new Date(), 'EEEE, do MMMM yyyy')}
             </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {[
-          { label: "Annual Allowance", val: leaveAllowance, icon: <Calendar />, color: "bg-primary text-white", desc: "Total paid days per year" },
-          { label: "Utilized Days", val: paidUsed, icon: <CheckCircle2 />, color: "bg-green-50 text-green-600", desc: "Approved paid leave" },
-          { label: "Unpaid Days", val: unpaidUsed, icon: <AlertTriangle />, color: "bg-amber-50 text-amber-600", desc: "Exceeded allowance" },
-        ].map((stat, i) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.1 }}
-            className="bg-white p-6 rounded-[2.5rem] shadow-xl shadow-primary/5 border border-gray-200 flex flex-col items-center text-center group hover:border-primary transition-all"
+      <div className="flex justify-start">
+        <div className="grid w-full max-w-xl grid-cols-1 gap-2 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setActiveSection("personal")}
+            className={`whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-black transition-colors ${activeSection === "personal" ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-secondary hover:bg-gray-50"}`}
           >
-            <div className={`p-4 rounded-2xl ${stat.color} mb-4 group-hover:scale-110 transition-transform shadow-lg shadow-current/10`}>
-              {React.cloneElement(stat.icon, { size: 24 })}
+            My Leave Applications
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection("team")}
+            className={`whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-black transition-colors ${activeSection === "team" ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-secondary hover:bg-gray-50"}`}
+          >
+            Employee Leave
+          </button>
+        </div>
+      </div>
+
+      {activeSection === "personal" ? (
+      <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: "Annual Allowance", val: leaveAllowance, icon: <Calendar size={18} />, desc: "Total paid days per year" },
+          { label: "Utilized Days", val: paidUsed, icon: <CheckCircle2 size={18} />, desc: "Approved paid leave" },
+          { label: "Remaining Balance", val: remainingPaid, icon: <Calendar size={18} />, desc: "Paid days available" },
+          { label: "Unpaid Days", val: unpaidUsed, icon: <AlertTriangle size={18} />, desc: "Exceeded allowance" },
+        ].map((stat, i) => (
+          <Motion.div
+            key={stat.label}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.03 }}
+            className="relative min-h-[150px] overflow-hidden h-full bg-surface border border-border rounded-2xl px-4 py-4 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between gap-2.5"
+          >
+            <svg
+              className="pointer-events-none select-none absolute bottom-0 right-0 w-24 h-12 z-0"
+              viewBox="0 0 120 60"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M18,60 C55,54 78,24 120,8 L120,60 Z"
+                fill="#1A9DC2"
+                fillOpacity="0.15"
+              />
+            </svg>
+
+            <div className="relative z-10 flex items-center justify-between w-full gap-2">
+              <div className="w-9 h-9 rounded-xl admin-teal-badge flex items-center justify-center shrink-0">
+                {stat.icon}
+              </div>
             </div>
-            <div className="text-3xl font-black text-primary mb-1">{stat.val}</div>
-            <div className="text-[10px] font-black text-secondary uppercase tracking-[0.2em]">{stat.label}</div>
-            <div className="text-[10px] text-secondary/50 mt-2 font-bold">{stat.desc}</div>
-          </motion.div>
+
+            <div className="relative z-10 w-full space-y-1">
+              <div className="text-2xl sm:text-[26px] font-extrabold text-text tabular-nums tracking-tight leading-none">
+                {stat.val}
+              </div>
+              <div className="text-[13px] font-semibold text-text-secondary truncate" title={stat.label}>
+                {stat.label}
+              </div>
+            </div>
+
+            <div className="relative z-10 text-xs font-semibold text-primary/80 pt-0.5">
+              {stat.desc}
+            </div>
+          </Motion.div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200 sticky top-10">
-            <div className="flex items-center gap-3 mb-8">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-lg sm:p-6 lg:sticky lg:top-6">
+            <div className="mb-4 flex items-center gap-2.5">
               <div className="p-2 bg-primary/10 rounded-xl text-primary">
-                <Plus size={20} />
+                <Plus size={18} />
               </div>
-              <h3 className="text-xl font-black text-primary tracking-tight">Apply for Leave</h3>
+              <h3 className="text-lg font-black text-primary tracking-tight">Apply for Leave</h3>
             </div>
 
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-secondary uppercase tracking-widest px-1">Start Date</label>
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label className="block px-1 text-[10px] font-black uppercase tracking-widest text-secondary">Start Date</label>
                   <DatePicker
                     value={form.fromDate}
                     onChange={(val) => setForm(f => ({ ...f, fromDate: val, toDate: f.halfDay ? val : f.toDate }))}
                     placeholder="DD/MM/YYYY"
+                    inputClassName="rounded-xl border-gray-200 bg-gray-50/50 px-3 py-2 text-sm font-semibold"
                   />
                 </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-secondary uppercase tracking-widest px-1">End Date</label>
+                <div className="space-y-1">
+                  <label className="block px-1 text-[10px] font-black uppercase tracking-widest text-secondary">End Date</label>
                   <DatePicker
                     value={form.halfDay ? form.fromDate : form.toDate}
                     onChange={(val) => setForm(f => ({ ...f, toDate: val }))}
                     placeholder="DD/MM/YYYY"
                     disabled={form.halfDay}
+                    inputClassName="rounded-xl border-gray-200 bg-gray-50/50 px-3 py-2 text-sm font-semibold"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 bg-gray-50/50 p-4 rounded-2xl border border-gray-200">
+              <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 py-2">
                 <input
                   type="checkbox"
                   id="halfDay"
@@ -264,13 +396,13 @@ const LeaderLeaves = () => {
                   }}
                   className="rounded text-primary focus:ring-primary w-4 h-4 border-slate-350 cursor-pointer"
                 />
-                <label htmlFor="halfDay" className="text-xs font-black text-secondary uppercase tracking-tight cursor-pointer selection:bg-transparent">
+                <label htmlFor="halfDay" className="cursor-pointer select-none text-xs font-black uppercase tracking-tight text-secondary">
                   Apply for Half Day
                 </label>
               </div>
 
               {form.halfDay && (
-                <div className="flex gap-4 p-4 bg-gray-50/50 rounded-2xl border border-gray-200 justify-around">
+                <div className="flex justify-around gap-4 rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 py-2">
                   <label className="flex items-center gap-2 text-xs font-bold text-slate-705 cursor-pointer select-none">
                     <input
                       type="radio"
@@ -296,35 +428,36 @@ const LeaderLeaves = () => {
                 </div>
               )}
 
-              <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-200 flex items-center justify-between">
+              <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 py-2">
                 <div className="flex items-center gap-2 text-secondary font-bold text-xs uppercase tracking-tight">
                   <Info size={14} /> Total Duration
                 </div>
-                <div className="text-lg font-black text-primary">
+                <div className="text-base font-black text-primary">
                   {form.halfDay ? "0.5" : (calcTotalDays(convertDMYToYMD(form.fromDate), convertDMYToYMD(form.toDate)) || "0")} <span className="text-[10px] uppercase font-black opacity-40">Days</span>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-secondary uppercase tracking-widest px-1">Purpose of Leave</label>
+              <div className="space-y-1">
+                <label className="block px-1 text-[10px] font-black uppercase tracking-widest text-secondary">Purpose of Leave</label>
                 <textarea
+                  rows={3}
                   value={form.reason}
                   onChange={(e) => setForm(f => ({ ...f, reason: e.target.value }))}
-                  className="w-full bg-gray-50/50 border border-gray-200 text-primary font-bold text-sm p-4 rounded-2xl outline-none focus:ring-4 focus:ring-primary/10 transition-all min-h-[120px] resize-none"
+                  className="min-h-[72px] w-full resize-none rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 py-2.5 text-sm font-bold text-primary outline-none transition-all focus:ring-4 focus:ring-primary/10"
                   placeholder="Tell us why you need this time..."
                 />
               </div>
 
-              <div className="flex gap-4">
+              <div className="flex gap-3 pt-1">
                 <button
                   onClick={apply}
-                  className="flex-1 py-4 bg-primary text-white font-black rounded-2xl hover:bg-primary/90 transition-all shadow-xl shadow-primary/20 active:scale-95"
+                  className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary/90 active:scale-95"
                 >
                   SUBMIT APPLICATION
                 </button>
                 <button
                   onClick={() => setForm({ fromDate: "", toDate: "", reason: "" })}
-                  className="px-6 bg-gray-50 text-secondary font-black rounded-2xl border border-gray-200 hover:bg-gray-50 transition-all"
+                  className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-2.5 text-xs font-black text-secondary transition-all hover:bg-gray-100"
                 >
                   RESET
                 </button>
@@ -334,29 +467,31 @@ const LeaderLeaves = () => {
         </div>
 
         <div className="lg:col-span-7">
-          <div className="bg-white rounded-[2.5rem] shadow-xl border border-gray-200 overflow-hidden">
-            <div className="p-8 border-b border-gray-200 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-secondary/10 rounded-xl text-secondary">
-                  <History size={20} />
+          <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-lg">
+            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 sm:px-6">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-secondary/10 p-2 text-secondary">
+                  <History size={18} />
                 </div>
-                <h3 className="text-xl font-black text-primary tracking-tight">Recent Logs</h3>
+                <h3 className="text-lg font-black tracking-tight text-primary">My Leave History</h3>
               </div>
               <span className="text-[10px] font-black text-secondary uppercase tracking-widest">{leaves.length} Applications</span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="flex flex-1 flex-col overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-gray-50/50">
                   <tr>
-                    <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest">Duration</th>
-                    <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest">Type / Reason</th>
-                    <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest">Status</th>
-                    <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest text-right">Actions</th>
+                    <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-secondary">Duration</th>
+                    <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-secondary">Type / Reason</th>
+                    <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-secondary">Status</th>
+                    <th className="px-4 py-3 text-right text-[10px] font-black uppercase tracking-widest text-secondary">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {leaves.length === 0 ? (
+                  {loading ? (
+                    <tr><td colSpan="4" className="p-10 text-center text-secondary font-bold">Loading leave applications...</td></tr>
+                  ) : leaves.length === 0 ? (
                     <tr><td colSpan="4" className="p-10 text-center text-secondary font-bold italic opacity-40">No leave applications found</td></tr>
                   ) : (
                     leaves.map((l) => (
@@ -404,16 +539,183 @@ const LeaderLeaves = () => {
           </div>
         </div>
       </div>
+      </>
+      ) : (
+        <section className="space-y-6">
+          <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm md:p-7">
+            <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h3 className="text-2xl font-black tracking-tight text-primary">Employee Leave Requests</h3>
+                <p className="mt-1 text-sm font-medium text-secondary">Review leave requests from your team.</p>
+              </div>
+              <span className="text-xs font-black uppercase tracking-widest text-secondary">
+                {filteredTeamLeaves.length} leave records
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="relative">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary/50" />
+                <input
+                  type="search"
+                  value={teamLeaveSearch}
+                  onChange={(event) => setTeamLeaveSearch(event.target.value)}
+                  placeholder="Search employee or leave"
+                  aria-label="Search employee leave requests"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-9 pr-3 text-sm font-semibold text-primary outline-none focus:border-primary"
+                />
+              </label>
+              <AdminSelect
+                value={teamLeavePeriod}
+                onChange={(event) => setTeamLeavePeriod(event.target.value)}
+                aria-label="Filter employee leave records by period"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold text-primary outline-none focus:border-primary"
+              >
+                <option value="current">Currently on leave</option>
+                <option value="upcoming">Upcoming approved leave</option>
+                <option value="approved">All approved leaves</option>
+                <option value="all">All leave requests</option>
+              </AdminSelect>
+              <AdminSelect
+                value={teamLeaveDepartment}
+                onChange={(event) => setTeamLeaveDepartment(event.target.value)}
+                aria-label="Filter employee leave records by department"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold text-primary outline-none focus:border-primary"
+              >
+                <option value="All">All departments</option>
+                {teamLeaveDepartments.map((department) => (
+                  <option key={department} value={department}>{department}</option>
+                ))}
+              </AdminSelect>
+              <AdminSelect
+                value={teamLeaveType}
+                onChange={(event) => setTeamLeaveType(event.target.value)}
+                aria-label="Filter employee leave records by leave type"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold text-primary outline-none focus:border-primary"
+              >
+                <option value="All">All leave types</option>
+                {teamLeaveTypes.map((leaveType) => (
+                  <option key={leaveType} value={leaveType}>{leaveType}</option>
+                ))}
+              </AdminSelect>
+              <AdminSelect
+                value={teamLeaveStatus}
+                onChange={(event) => {
+                  setTeamLeaveStatus(event.target.value);
+                  if (event.target.value !== "All") setTeamLeavePeriod("all");
+                }}
+                aria-label="Filter employee leave requests by status"
+                className="mt-[1.375rem] w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold text-primary outline-none focus:border-primary"
+              >
+                <option value="All">All statuses</option>
+                {["Pending", "Approved", "Rejected", "Cancelled"].map((status) => (
+                  <option key={status} value={status}>{status}</option>
+                ))}
+              </AdminSelect>
+              <label className="space-y-1">
+                <span className="block text-[10px] font-black uppercase tracking-widest text-secondary">From date</span>
+                <input
+                  type="date"
+                  value={teamLeaveDateFrom}
+                  onChange={(event) => setTeamLeaveDateFrom(event.target.value)}
+                  aria-label="Filter leave records from date"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-semibold text-primary outline-none focus:border-primary"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[10px] font-black uppercase tracking-widest text-secondary">To date</span>
+                <input
+                  type="date"
+                  value={teamLeaveDateTo}
+                  onChange={(event) => setTeamLeaveDateTo(event.target.value)}
+                  aria-label="Filter leave records through date"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-semibold text-primary outline-none focus:border-primary"
+                />
+              </label>
+            </div>
+            {teamLeavePeriod !== "all" && (
+              <div className="mt-3 flex justify-end">
+                <button type="button" onClick={() => { setTeamLeavePeriod("all"); clearCurrentDashboardFilter(); }} className="text-xs font-bold text-primary hover:underline">
+                  Clear filter
+                </button>
+              </div>
+            )}
+          </div>
+
+          {teamLeavesError && (
+            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-semibold text-red-600">
+              {teamLeavesError}
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm">
+            {teamLeavesLoading ? (
+              <div className="p-12 text-center text-sm font-semibold text-secondary">Loading team leave requests...</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[1280px] text-left">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      {["Employee", "Employee ID", "Department", "Designation", "Leave Type", "Start Date", "End Date", "Total Days", "Leave Reason", "Status"].map((heading) => (
+                        <th key={heading} className="px-4 py-4 text-[10px] font-black uppercase tracking-widest text-secondary">{heading}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredTeamLeaves.length === 0 ? (
+                      <tr>
+                        <td colSpan="10" className="px-4 py-12 text-center text-sm font-semibold text-secondary">
+                          {teamLeaves.length === 0
+                            ? "No employee leave requests found."
+                            : teamLeavePeriod === "current"
+                              ? "No employees are currently on approved leave."
+                              : teamLeavePeriod === "upcoming"
+                                ? "No upcoming approved leaves found."
+                                : "No leave records match these filters."}
+                        </td>
+                      </tr>
+                    ) : filteredTeamLeaves.map((leave) => (
+                      <tr key={leave._id} className="align-top transition-colors hover:bg-gray-50/70">
+                        <td className="px-4 py-4">
+                          <div className="font-black text-primary">{leave.user?.name || "Employee"}</div>
+                        </td>
+                        <td className="px-4 py-4 text-sm font-semibold text-secondary">{leave.user?.employeeId || "—"}</td>
+                        <td className="px-4 py-4 text-sm font-semibold text-secondary">{leave.user?.department || "—"}</td>
+                        <td className="px-4 py-4 text-sm font-semibold text-secondary">{leave.user?.position || "—"}</td>
+                        <td className="px-4 py-4 text-sm font-bold text-primary">{leave.leaveType || "Other"}</td>
+                        <td className="px-4 py-4 text-sm font-semibold text-secondary">{formatDateDMY(leave.fromDate)}</td>
+                        <td className="px-4 py-4 text-sm font-semibold text-secondary">{formatDateDMY(leave.toDate)}</td>
+                        <td className="px-4 py-4 text-sm font-bold text-primary">
+                          {leave.totalDays ?? (leave.halfDay ? 0.5 : calcTotalDays(String(leave.fromDate || "").slice(0, 10), String(leave.toDate || "").slice(0, 10)))} days
+                        </td>
+                        <td className="max-w-xs px-4 py-4 text-sm font-medium text-secondary">{leave.reason || "—"}</td>
+                        <td className="px-4 py-4">
+                          <span className={`rounded-lg border px-3 py-1 text-[9px] font-black uppercase tracking-tighter ${
+                            leave.status === "Approved" ? "border-green-200 bg-green-50 text-green-600" :
+                            leave.status === "Pending" ? "border-amber-200 bg-amber-50 text-amber-600" :
+                            leave.status === "Cancelled" ? "border-gray-200 bg-gray-50 text-gray-500" :
+                            "border-red-200 bg-red-50 text-red-500"
+                          }`}>{leave.status}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <AnimatePresence>
         {editing && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               onClick={() => setEditing(null)}
               className="absolute inset-0 bg-primary/20 backdrop-blur-sm"
             />
-            <motion.div
+            <Motion.div
               initial={{ scale: 0.9, opacity: 0, y: 20 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.9, opacity: 0, y: 20 }}
               className="relative bg-white w-full max-w-lg p-8 rounded-[2.5rem] shadow-2xl border border-gray-200 overflow-hidden"
             >
@@ -488,7 +790,7 @@ const LeaderLeaves = () => {
                   <button onClick={() => setEditing(null)} className="px-6 bg-gray-50 text-secondary font-black rounded-2xl border border-gray-200 hover:bg-gray-50 transition-all">CANCEL</button>
                 </div>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
@@ -496,8 +798,8 @@ const LeaderLeaves = () => {
       <AnimatePresence>
         {modal.show && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/40 backdrop-blur-md" />
-            <motion.div
+            <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/40 backdrop-blur-md" />
+            <Motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               className="relative bg-white w-full max-w-sm p-10 rounded-[3rem] shadow-2xl text-center border border-gray-200"
             >
@@ -518,7 +820,7 @@ const LeaderLeaves = () => {
                   {modal.onConfirm ? 'CANCEL' : 'ACKNOWLEDGE'}
                 </button>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>

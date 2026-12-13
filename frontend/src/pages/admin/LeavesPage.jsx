@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { clearCurrentDashboardFilter } from "../../utils/dashboardNavigation";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 const getToken = () => localStorage.getItem("token");
@@ -33,20 +34,36 @@ const calcTotalDays = (fromStr, toStr) => {
   return Math.floor((to - from) / oneDay) + 1;
 };
 
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, XCircle, Clock, AlertCircle, ClipboardList } from "lucide-react";
 
-const LeavesPage = () => {
+const LeavesPage = ({ hideSubtitle = false, initialStatus = "", initialDate = "" }) => {
   const role = localStorage.getItem("role") || "admin";
   const isHr = role === "hr";
 
   const [leaves, setLeaves] = useState([]);
   const [modal, setModal] = useState({ show: false, type: "", message: "" });
   const [pendingAction, setPendingAction] = useState({ id: null, type: "" });
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [dateFilter, setDateFilter] = useState(initialDate);
 
   useEffect(() => {
     fetchAllLeaves();
   }, []);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus || "");
+    setDateFilter(initialDate || "");
+  }, [initialStatus, initialDate]);
+
+  const visibleLeaves = leaves.filter((leave) => {
+    const matchesStatus = !statusFilter || leave.status === statusFilter;
+    const matchesDate = !dateFilter || (
+      String(leave.fromDate || "").slice(0, 10) <= dateFilter &&
+      String(leave.toDate || "").slice(0, 10) >= dateFilter
+    );
+    return matchesStatus && matchesDate;
+  });
 
   const fetchAllLeaves = async () => {
     try {
@@ -59,7 +76,7 @@ const LeavesPage = () => {
     }
   };
 
-  const handleAction = async (id, action) => {
+  const handleAction = async (id, action, remarks = "") => {
     try {
       setPendingAction({ id, type: action });
       if (isHr) {
@@ -72,7 +89,10 @@ const LeavesPage = () => {
           body: JSON.stringify({ status: statusMap[action] })
         });
       } else {
-        await fetchJson(`/admin/leave/${id}/${action}`, { method: "PATCH" });
+        await fetchJson(`/admin/leave/${id}/${action}`, {
+          method: "PATCH",
+          body: JSON.stringify({ remarks }),
+        });
       }
       await fetchAllLeaves();
       setModal({ show: true, type: "success", message: `Leave ${action}ed successfully!` });
@@ -101,36 +121,58 @@ const LeavesPage = () => {
             <h2 className="text-4xl font-black text-primary tracking-tight mb-2">
               {isHr ? "Review Applications" : "Leave Applications"}
             </h2>
-            <p className="text-secondary font-medium opacity-80">
-              {isHr ? "Review and manage employee leave requests." : "Review and manage employee leave requests."}
-            </p>
+            {!hideSubtitle && (
+              <p className="text-secondary font-medium opacity-80">
+                Review and manage employee leave requests.
+              </p>
+            )}
           </div>
         </div>
       </div>
 
+      {(statusFilter || dateFilter) && (
+        <div className="mb-5 flex items-center justify-between rounded-xl border border-primary/15 bg-primary/5 px-4 py-2 text-xs font-semibold text-primary">
+          <span>Dashboard filter applied</span>
+          <button type="button" onClick={() => { setStatusFilter(""); setDateFilter(""); clearCurrentDashboardFilter(); }} className="font-bold hover:underline">
+            Clear filter
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-[2rem] shadow-xl shadow-primary/5 border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[1120px] table-fixed text-left border-collapse">
+            <colgroup>
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "13%" }} />
+            </colgroup>
             <thead>
               <tr className="bg-gray-50/50 border-b border-gray-200">
                 <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Applicant</th>
                 <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs hidden md:table-cell">Role</th>
+                <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Leave Type</th>
                 <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Duration</th>
                 <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Days</th>
-                <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Reason</th>
-                <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Status</th>
+                <th className="px-4 py-5 font-bold text-secondary uppercase tracking-widest text-xs">Reason</th>
+                <th className="px-4 py-5 font-bold text-secondary uppercase tracking-widest text-xs">Status</th>
                 <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs text-center">Decision</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {leaves.length === 0 ? (
+              {visibleLeaves.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="p-20 text-center text-secondary font-medium">
+                  <td colSpan="8" className="p-20 text-center text-secondary font-medium">
                     No leave applications pending review.
                   </td>
                 </tr>
               ) : (
-                leaves.map((l) => {
+                visibleLeaves.map((l) => {
                   const from = new Date(l.fromDate).toLocaleDateString('en-GB');
                   const to = new Date(l.toDate).toLocaleDateString('en-GB');
                   const applicant = l.user || {};
@@ -143,10 +185,10 @@ const LeavesPage = () => {
                   };
 
                   return (
-                    <motion.tr 
+                    <Motion.tr
                       layout
                       key={l._id} 
-                      className="hover:bg-primary/5 transition-colors group"
+                      className="border-b border-gray-200 last:border-b-0 hover:bg-primary/5 transition-colors group"
                     >
                       <td className="p-5">
                         <div className="font-bold text-primary">{applicant.name || "Unknown"}</div>
@@ -156,6 +198,7 @@ const LeavesPage = () => {
                           {applicant.role || "—"}
                         </span>
                       </td>
+                      <td className="p-5 text-sm font-bold text-primary">{l.leaveType || "Other"}</td>
                       <td className="p-5 text-secondary font-medium">
                         <div className="text-xs opacity-60">FROM</div>
                         <div className="text-primary font-bold">{from}</div>
@@ -177,44 +220,44 @@ const LeavesPage = () => {
                           )}
                         </div>
                       </td>
-                      <td className="p-5 max-w-xs">
-                        <p className="text-secondary font-medium line-clamp-3 text-sm italic">
+                      <td className="px-4 py-5 align-middle max-w-xs">
+                        <p className="text-secondary font-medium line-clamp-3 break-words text-sm italic">
                           "{l.reason}"
                         </p>
                       </td>
-                      <td className="p-5">
-                        <span className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest border flex items-center gap-2 w-fit ${statusColors[l.status] || "bg-gray-50 text-gray-500"}`}>
+                      <td className="px-4 py-5 align-middle">
+                        <span className={`flex w-fit items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-black uppercase tracking-widest ${statusColors[l.status] || "bg-gray-50 text-gray-500"}`}>
                           {l.status === "Pending" && <Clock size={14} />}
                           {l.status === "Approved" && <CheckCircle2 size={14} />}
                           {l.status === "Rejected" && <XCircle size={14} />}
                           {isProcessing ? "Updating..." : l.status}
                         </span>
                       </td>
-                      <td className="p-5">
+                      <td className="px-4 py-4 align-middle">
                         {l.status === "Pending" ? (
-                          <div className="flex items-center justify-center gap-3">
-                            <button
-                              disabled={Boolean(pendingAction.id)}
-                              onClick={() => handleAction(l._id, "approve")}
-                              className="p-3 bg-green-50 text-green-600 rounded-2xl hover:bg-green-500 hover:text-white transition-all shadow-lg shadow-green-500/10 active:scale-95"
-                              title="Approve"
-                            >
-                              <CheckCircle2 size={20} />
-                            </button>
-                            <button
-                              disabled={Boolean(pendingAction.id)}
-                              onClick={() => handleAction(l._id, "reject")}
-                              className="p-3 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-lg shadow-red-500/10 active:scale-95"
-                              title="Reject"
-                            >
-                              <XCircle size={20} />
-                            </button>
+                          <div className="flex items-center justify-center gap-2">
+                              <button
+                                disabled={Boolean(pendingAction.id)}
+                                onClick={() => handleAction(l._id, "approve")}
+                                className="p-2.5 bg-green-50 text-green-600 rounded-xl hover:bg-green-500 hover:text-white transition-all shadow-sm active:scale-95"
+                                title="Approve"
+                              >
+                                <CheckCircle2 size={20} />
+                              </button>
+                              <button
+                                disabled={Boolean(pendingAction.id)}
+                                onClick={() => handleAction(l._id, "reject")}
+                                className="p-2.5 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm active:scale-95"
+                                title="Reject"
+                              >
+                                <XCircle size={20} />
+                              </button>
                           </div>
                         ) : (
                           <div className="text-center text-secondary opacity-20">—</div>
                         )}
                       </td>
-                    </motion.tr>
+                    </Motion.tr>
                   );
                 })
               )}
@@ -227,7 +270,7 @@ const LeavesPage = () => {
       <AnimatePresence>
         {modal.show && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/20 backdrop-blur-md p-4">
-            <motion.div 
+            <Motion.div
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
@@ -246,7 +289,7 @@ const LeavesPage = () => {
               >
                 Continue
               </button>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>

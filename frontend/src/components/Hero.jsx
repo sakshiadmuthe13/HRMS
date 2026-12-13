@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { Clock, Calendar, ArrowRight, UserCheck } from "lucide-react";
+import { getDashboardRoute } from "../utils/roleRouting";
 
 const Hero = () => {
   const navigate = useNavigate();
   // Demo Dashboard States
-  const [clockedIn, setClockedIn] = useState(false);
+  const [clockedIn] = useState(false);
   const [clockTime, setClockTime] = useState(() => 
     new Date().toLocaleTimeString("en-US", {
       hour: "2-digit",
@@ -15,7 +16,7 @@ const Hero = () => {
       hour12: true,
     })
   );
-  const [activeTab, setActiveTab] = useState("attendance");
+  const [activeTab] = useState("attendance");
 
   useEffect(() => {
     const updateTime = () => {
@@ -40,11 +41,9 @@ const Hero = () => {
     const role = localStorage.getItem("role");
 
     if (token && role) {
-      if (role === "admin") navigate("/admin-dashboard", { state: { activeTab: "Attendance" } });
-      else if (role === "leader") navigate("/leader-dashboard", { state: { activeTab: "Attendance" } });
-      else if (role === "employee") navigate("/employee-dashboard", { state: { activeTab: "Attendance" } });
-      else if (role === "hr") navigate("/hr-dashboard", { state: { activeTab: "Attendance" } });
-      else navigate("/login");
+      const position = localStorage.getItem("position");
+      const destination = getDashboardRoute({ role, position });
+      navigate(destination === "/" ? "/login" : destination, { state: { activeTab: "Attendance" } });
     } else {
       navigate("/login");
     }
@@ -86,7 +85,7 @@ const Hero = () => {
       <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center relative z-10 w-full">
         {/* Left Column: Title and CTA */}
         <div className="lg:col-span-6 flex flex-col text-left">
-          <motion.div
+          <Motion.div
             variants={containerVariants}
             initial="hidden"
             animate="visible"
@@ -100,41 +99,41 @@ const Hero = () => {
               </span>
             </h2>
 
-            <motion.p
+            <Motion.p
               variants={wordVariants}
               className="text-lg md:text-xl text-slate-200 max-w-lg leading-relaxed font-medium"
             >
               Manage employees, attendance, and payroll all in one professional platform — simplified, automated, and powerful.
-            </motion.p>
+            </Motion.p>
 
-            <motion.div
+            <Motion.div
               variants={wordVariants}
               className="flex flex-wrap gap-4 pt-4"
             >
               <Link to="/login">
-                <motion.div
+                <Motion.div
                   whileHover={{ scale: 1.05, y: -2 }}
                   whileTap={{ scale: 0.95 }}
                   className="bg-gradient-to-r from-cyan-500 to-[#12637E] hover:from-cyan-600 hover:to-[#0f5269] text-white px-8 py-4 rounded-2xl font-extrabold shadow-xl shadow-cyan-500/25 flex items-center gap-2 cursor-pointer transition-all duration-300"
                 >
                   Get Started <ArrowRight size={18} />
-                </motion.div>
+                </Motion.div>
               </Link>
 
-              <motion.button
+              <Motion.button
                 onClick={handleCheckDemo}
                 whileHover={{ scale: 1.05, y: -2 }}
                 whileTap={{ scale: 0.95 }}
                 className="px-8 py-4 rounded-2xl font-extrabold border border-gray-200 text-slate-800 hover:bg-gray-50 flex items-center gap-2 transition-colors shadow-sm bg-white"
               >
                 Explore Portal
-              </motion.button>
-            </motion.div>
-          </motion.div>
+              </Motion.button>
+            </Motion.div>
+          </Motion.div>
         </div>
         {/* Right Column: High Fidelity Modern Interactive Mockup */}
         <div className="lg:col-span-6 w-full flex justify-center">
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, scale: 0.9, y: 30 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.4, type: "spring" }}
@@ -144,7 +143,7 @@ const Hero = () => {
             <div className="min-h-[220px]">
               <AnimatePresence mode="wait">
                 {activeTab === "attendance" && (
-                  <motion.div
+                  <Motion.div
                     key="attendance"
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
@@ -168,7 +167,7 @@ const Hero = () => {
 
                     {/* Clock In Action Button */}
                     <div className="flex justify-center">
-                      <motion.button
+                      <Motion.button
                         onClick={handleCheckDemo}
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.98 }}
@@ -180,7 +179,7 @@ const Hero = () => {
                       >
                         <UserCheck size={20} className="stroke-[2.5]" />
                         {clockedIn ? "CLOCK OUT NOW" : "CLOCK IN NOW"}
-                      </motion.button>
+                      </Motion.button>
                     </div>
 
                     {/* Today & Shift Info Bar */}
@@ -193,11 +192,11 @@ const Hero = () => {
                         Shift: 9:30 AM - 6:30 PM
                       </span>
                     </div>
-                  </motion.div>
+                  </Motion.div>
                 )}
               </AnimatePresence>
             </div>
-          </motion.div>
+          </Motion.div>
         </div>
       </div>
     </section>

@@ -6,6 +6,7 @@ import Login from "./pages/auth/Login";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import ResetPassword from "./pages/auth/ResetPassword";
 import AdminDashboard from "./pages/admin/admin-dashboard";
+import ManagerDashboard from "./pages/admin/ManagerDashboard";
 import EmployeeDashboard from "./pages/employee/employee-dashboard";
 import LeaderDashboard from "./pages/leader/Leader-dashboard";
 import HRDashboard from "./pages/hr/hr-dashboard";
@@ -28,6 +29,7 @@ function App() {
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/admin-dashboard" element={<AdminDashboard />} />
+          <Route path="/manager-dashboard" element={<ManagerDashboard />} />
           <Route path="/employee-dashboard" element={<EmployeeDashboard />} />
           <Route path="/leader-dashboard" element={<LeaderDashboard />} />
           <Route path="/hr-dashboard" element={<HRDashboard />} />

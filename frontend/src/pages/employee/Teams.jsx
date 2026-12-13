@@ -55,7 +55,6 @@ const Teams = () => {
           </div>
           <div>
             <h2 className="text-3xl font-black text-primary tracking-tight">My Teams</h2>
-            <p className="text-xs font-bold text-secondary/60 uppercase tracking-widest mt-1">Cross-Functional Teams</p>
           </div>
         </div>
       </div>
@@ -67,53 +66,53 @@ const Teams = () => {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: i * 0.1 }}
-            className="bg-white rounded-[2.5rem] shadow-xl border border-gray-200 overflow-hidden flex flex-col group hover:border-primary transition-all"
+            className="bg-white rounded-2xl shadow-sm border border-border overflow-hidden flex flex-col group hover:border-primary/30 transition-all"
           >
-            <div className="p-8 border-b border-gray-200 flex items-center justify-between bg-gray-50/30">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-primary text-white rounded-2xl shadow-lg shadow-primary/20"><Layout size={20} /></div>
-                <h3 className="text-xl font-black text-primary tracking-tight uppercase">{team.name}</h3>
+            <div className="p-5 border-b border-border flex items-center justify-between bg-background/50">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 bg-primary text-white rounded-xl shadow-sm shadow-primary/20"><Layout size={18} /></div>
+                <h3 className="text-lg font-bold text-primary tracking-tight uppercase">{team.name}</h3>
               </div>
-              <div className="p-2 bg-white rounded-xl border border-gray-200 text-secondary/30"><MoreHorizontal size={16} /></div>
+              <div className="p-1.5 bg-surface rounded-xl border border-border text-text-secondary/30"><MoreHorizontal size={14} /></div>
             </div>
 
-            <div className="p-8 space-y-8">
-              <div className="flex items-center gap-4 p-4 bg-primary/5 rounded-3xl border border-primary/10">
-                <div className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-primary"><Crown size={24} /></div>
+            <div className="p-5 space-y-5">
+              <div className="flex items-center gap-3 p-4 bg-primary/5 rounded-xl border border-primary/10">
+                <div className="w-10 h-10 rounded-xl bg-white shadow-sm flex items-center justify-center text-primary"><Crown size={20} /></div>
                 <div>
-                  <div className="text-[10px] font-black text-primary/40 uppercase tracking-widest">Team Architect</div>
-                  <div className="text-sm font-black text-primary">{team.leader?.name || "System Managed"}</div>
+                  <div className="text-[10px] font-bold text-text-secondary uppercase tracking-wider">Team Architect</div>
+                  <div className="text-sm font-semibold text-text">{team.leader?.name || "System Managed"}</div>
                 </div>
               </div>
 
-              <div className="space-y-4">
-                <div className="text-[10px] font-black text-secondary/40 uppercase tracking-[0.2em] px-1">Collaborators</div>
-                <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-3">
+                <div className="text-[10px] font-bold text-text-secondary uppercase tracking-wider px-1">Collaborators</div>
+                <div className="grid grid-cols-2 gap-2">
                   {team.members?.map((m, idx) => (
-                    <div key={idx} className="flex items-center gap-2 p-2 bg-gray-50/50 rounded-2xl border border-gray-200 hover:bg-white hover:border-primary/20 transition-all cursor-default">
-                      <div className="w-8 h-8 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-[9px] font-black text-secondary uppercase shadow-sm">{m.name?.slice(0, 2)}</div>
-                      <div className="text-[10px] font-bold text-secondary truncate">{m.name}</div>
+                    <div key={idx} className="flex items-center gap-2 p-2 bg-background/50 rounded-xl border border-border hover:bg-background hover:border-primary/20 transition-all cursor-default">
+                      <div className="w-7 h-7 rounded-xl bg-white border border-border flex items-center justify-center text-[9px] font-bold text-text-secondary uppercase shadow-sm">{m.name?.slice(0, 2)}</div>
+                      <div className="text-[11px] font-semibold text-text truncate">{m.name}</div>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="mt-auto p-6 bg-gray-50/30 border-t border-gray-200 flex justify-between items-center px-8">
-              <span className="text-[10px] font-black uppercase tracking-widest">{team.members?.length || 0} active members</span>
-              <button 
+            <div className="p-4 bg-background/50 border-t border-border flex justify-between items-center px-5">
+              <span className="text-[10px] font-bold text-text-secondary uppercase tracking-wider">{team.members?.length || 0} active members</span>
+              <button
                 onClick={() => setSelectedProject({ _id: team._id || team.project?._id, name: team.name })}
-                className="flex items-center gap-2 text-[10px] font-black text-primary uppercase tracking-widest group-hover:gap-4 transition-all hover:text-blue-600"
+                className="flex items-center gap-2 text-[10px] font-bold text-primary uppercase tracking-wider group-hover:gap-4 transition-all hover:text-blue-600"
               >
-                Project Logs <ArrowRight size={12} />
+                Project Logs <ArrowRight size={11} />
               </button>
             </div>
           </motion.div>
         )) : (
-          <div className="col-span-full py-20 bg-gray-50/50 rounded-[3rem] border border-dashed border-gray-200 flex flex-col items-center justify-center text-center">
-            <div className="p-6 bg-white rounded-full shadow-xl mb-4 text-secondary/20"><Users size={48} /></div>
-            <h4 className="text-xl font-black text-primary tracking-tight">No Active Alignments</h4>
-            <p className="text-xs font-bold text-secondary/50 uppercase tracking-widest mt-2">Team assignments are managed by central operations</p>
+          <div className="col-span-full py-12 bg-background/50 rounded-2xl border border-dashed border-border flex flex-col items-center justify-center text-center">
+            <div className="p-4 bg-white rounded-full shadow-sm mb-3 text-text-secondary/20"><Users size={32} /></div>
+            <h4 className="text-lg font-bold text-text tracking-tight">No Active Alignments</h4>
+            <p className="text-[11px] font-bold text-text-secondary/50 uppercase tracking-wider mt-1">Team assignments are managed by central operations</p>
           </div>
         )}
       </div>

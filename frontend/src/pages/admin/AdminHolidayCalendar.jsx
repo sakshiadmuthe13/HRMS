@@ -9,7 +9,7 @@ import {
   subMonths,
 } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
-import { Calendar as CalendarIcon, Plus, Trash2, ChevronLeft, ChevronRight, Info, AlertCircle, Clock } from "lucide-react";
+import { Calendar as CalendarIcon, Plus, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "react-toastify";
 import DatePicker from "../../components/DatePicker";
 
@@ -163,25 +163,20 @@ const AdminHolidayCalendar = () => {
             <CalendarIcon size={32} className="text-primary" />
             Holiday Registry
           </h2>
-          <p className="text-secondary font-medium opacity-80">Define organizational holidays and manage weekend cycles.</p>
-        </div>
-        
-        <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl shadow-xl shadow-primary/5 border border-gray-200">
-          <button
-            onClick={() => setActiveMonth(subMonths(activeMonth, 1))}
-            className="p-3 hover:bg-gray-50 rounded-xl text-primary transition-all"
-          >
-            <ChevronLeft size={24} />
-          </button>
-          <div className="px-6 font-black text-primary text-lg">
-            {format(activeMonth, "MMMM yyyy")}
+          <div aria-label="Calendar key" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full bg-red-600" aria-hidden="true" />
+              <span className="text-xs font-semibold text-secondary">Statutory Holiday</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full border border-gray-300 bg-gray-50" aria-hidden="true" />
+              <span className="text-xs font-semibold text-secondary">Regular Working Day</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full bg-[#EF4444]/50" aria-hidden="true" />
+              <span className="text-xs font-semibold text-secondary">Weekend Cycle</span>
+            </div>
           </div>
-          <button
-            onClick={() => setActiveMonth(addMonths(activeMonth, 1))}
-            className="p-3 hover:bg-gray-50 rounded-xl text-primary transition-all"
-          >
-            <ChevronRight size={24} />
-          </button>
         </div>
       </div>
 
@@ -189,6 +184,25 @@ const AdminHolidayCalendar = () => {
         {/* Calendar Grid */}
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white p-8 rounded-[2.5rem] shadow-xl shadow-primary/5 border border-gray-200">
+            <div className="mb-6 flex items-center justify-between gap-4">
+              <button
+                onClick={() => setActiveMonth(subMonths(activeMonth, 1))}
+                className="rounded-xl p-3 text-primary transition-all hover:bg-gray-50"
+                aria-label="Previous month"
+              >
+                <ChevronLeft size={24} />
+              </button>
+              <div className="text-center text-lg font-black text-primary">
+                {format(activeMonth, "MMMM yyyy")}
+              </div>
+              <button
+                onClick={() => setActiveMonth(addMonths(activeMonth, 1))}
+                className="rounded-xl p-3 text-primary transition-all hover:bg-gray-50"
+                aria-label="Next month"
+              >
+                <ChevronRight size={24} />
+              </button>
+            </div>
             <div className="grid grid-cols-7 gap-5">
               {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((day) => (
                 <div key={day} className="text-center text-[10px] font-black text-secondary uppercase tracking-widest mb-4">
@@ -239,18 +253,6 @@ const AdminHolidayCalendar = () => {
             </div>
           </div>
 
-          <div className="bg-primary p-8 rounded-[2.5rem] shadow-2xl text-white flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-white/10 rounded-2xl border border-gray-200/5">
-                <Info size={24} />
-              </div>
-              <div>
-                <h4 className="font-black text-lg">Auto-Notifications Active</h4>
-                <p className="text-sm opacity-60 font-medium">All employees will be alerted of new holiday scheduling.</p>
-              </div>
-            </div>
-            <Clock size={40} className="opacity-10" />
-          </div>
         </div>
 
         {/* Action Sidebar */}
@@ -258,7 +260,7 @@ const AdminHolidayCalendar = () => {
           <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200">
             <h3 className="text-xl font-black mb-6 text-primary flex items-center gap-2">
               <Plus size={20} />
-              Provision Holiday
+              Add Holiday
             </h3>
             <form className="space-y-6" onSubmit={handleCreateHoliday}>
               <div className="space-y-1.5">
@@ -291,32 +293,6 @@ const AdminHolidayCalendar = () => {
             </form>
           </div>
 
-          <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-200">
-            <h4 className="text-xs font-black text-primary uppercase tracking-widest mb-6">Calendar Key</h4>
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="w-4 h-4 rounded-full bg-red-500 shadow-lg shadow-red-500/20"></div>
-                <span className="text-sm font-bold text-secondary">Statutory Holiday</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-4 h-4 rounded-full bg-gray-50 border border-gray-200"></div>
-                <span className="text-sm font-bold text-secondary">Regular Working Day</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-4 h-4 rounded-full bg-[#EF4444]/50"></div>
-                <span className="text-sm font-bold text-secondary">Weekend Cycle</span>
-              </div>
-            </div>
-            
-            <div className="mt-8 pt-8 border-t border-gray-200">
-              <div className="flex items-start gap-3">
-                <AlertCircle size={18} className="text-secondary mt-0.5" />
-                <p className="text-[10px] text-secondary font-medium leading-relaxed uppercase tracking-wider opacity-60">
-                  Weekend cycles are automatically calculated based on organizational policy and cannot be manually modified.
-                </p>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>

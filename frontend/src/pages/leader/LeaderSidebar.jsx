@@ -105,23 +105,12 @@ const LeaderSidebar = ({ tabs = [], active, onChange, isCollapsed = false, onTog
           <X size={24} />
         </button>
 
-        <div className={`pt-6 pb-6 transition-all duration-300 ${isCollapsed ? "px-5" : "px-8"}`}>
-          <div className="flex items-center gap-4 mb-3">
-            <div className="w-10 h-10 bg-primary rounded-2xl flex items-center justify-center shadow-lg shadow-primary/20 transition-transform hover:rotate-12 flex-shrink-0">
-              <img src="/qiro-logo.png" alt="Logo" className="w-6 h-6 object-contain invert brightness-0" />
-            </div>
-            {!isCollapsed && (
-              <h3 className="text-2xl font-black tracking-tighter text-primary truncate whitespace-nowrap">
-                QiroTech
-              </h3>
-            )}
-          </div>
-          {!isCollapsed && (
-            <div className="whitespace-nowrap">
-              <div className="h-1 w-12 bg-primary rounded-full mb-2"></div>
-              <p className="text-[10px] font-black text-secondary uppercase tracking-[0.3em] ml-1 opacity-60">Leader Console</p>
-            </div>
-          )}
+        <div className={`w-full flex flex-col items-center pt-1 pb-3 transition-all duration-300 ${isCollapsed ? "px-3" : "px-4"}`}>
+          <img
+            src={isCollapsed ? "/qiro-logo.png" : "/qirotech-full-logo.png"}
+            alt={isCollapsed ? "QiroTech logo" : "QiroTech Innovation Pvt. Ltd."}
+            className={isCollapsed ? "w-12 h-12 object-contain" : "w-[200px] h-[100px] object-contain"}
+          />
         </div>
 
         <nav className={`flex-1 px-4 w-full overflow-y-auto overflow-x-hidden no-scrollbar`}>

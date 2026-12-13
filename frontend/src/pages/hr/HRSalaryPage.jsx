@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState, useRef } from "react";
+import AdminSelect from "../../components/AdminSelect";
 import { AnimatePresence, motion } from "framer-motion";
 import { Banknote, TrendingUp, Calculator, History, ShieldCheck, Info, FileText, Download, Printer, X, Edit3 } from "lucide-react";
 
@@ -514,7 +515,7 @@ const PayslipModal = ({ employee, month, year, data, onClose, logoBase64, paymen
   );
 };
 
-const HRSalaryPage = () => {
+const HRSalaryPage = ({ hideSubtitle = false }) => {
   const role = localStorage.getItem("role") || "hr";
   const prefix = role === "hr" ? "/hr" : "/admin";
 
@@ -750,7 +751,7 @@ const HRSalaryPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-primary p-4 animate-fadeIn">
+    <div className="admin-salary-page min-h-screen bg-background text-primary p-4 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-10 mb-10">
         <div className="flex items-center gap-4">
@@ -759,7 +760,7 @@ const HRSalaryPage = () => {
           </div>
           <div>
             <h2 className="text-4xl font-black text-primary tracking-tight mb-2">Salary Disbursal</h2>
-            <p className="text-secondary font-medium opacity-80">Calculate and credit monthly compensation.</p>
+            {!hideSubtitle && <p className="text-secondary font-medium opacity-80">Calculate and credit monthly compensation.</p>}
           </div>
         </div>
       </div>
@@ -776,7 +777,7 @@ const HRSalaryPage = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-1.5 md:col-span-2">
                 <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Personnel</label>
-                <select
+                <AdminSelect
                   onChange={(e) => setSelected(users.find((u) => u._id.toString() === e.target.value))}
                   className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl text-primary font-medium focus:ring-4 focus:ring-primary/10 focus:border-primary outline-none transition-all"
                 >
@@ -786,12 +787,12 @@ const HRSalaryPage = () => {
                       {u.name} ({u.position}) - ₹{u.salary}/year
                     </option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Month</label>
-                <select
+                <AdminSelect
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
                   className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl text-primary font-medium focus:ring-4 focus:ring-primary/10 focus:border-primary outline-none transition-all"
@@ -800,7 +801,7 @@ const HRSalaryPage = () => {
                   {["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-1.5">
@@ -983,6 +984,14 @@ const HRSalaryPage = () => {
                     <div className="flex justify-between text-xs text-white/80">
                       <span>Leaves Taken</span>
                       <span className="font-bold">{salaryDetails.leaveDays || 0} Days</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-white/80">
+                      <span>Paid Leave Used</span>
+                      <span className="font-bold">{salaryDetails.paidLeaveDays || 0} / {salaryDetails.leaveAllowance ?? 12} Days</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-white/80">
+                      <span>Unpaid Leave (LOP)</span>
+                      <span className="font-bold">{salaryDetails.unpaidLeaveDays || 0} Days</span>
                     </div>
                     <div className="flex justify-between text-xs text-white/80">
                       <span>Late/Early/Break Deductions</span>

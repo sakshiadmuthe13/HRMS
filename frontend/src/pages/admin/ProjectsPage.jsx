@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { clearCurrentDashboardFilter } from "../../utils/dashboardNavigation";
+import AdminSelect from "../../components/AdminSelect";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { Folder, Plus, Edit2, Trash2, Users, Calendar, Info, AlertCircle } from "lucide-react";
+import { toast } from "react-toastify";
 import DatePicker from "../../components/DatePicker";
 
 import ProjectLogsModal from "../../components/ProjectLogsModal";
@@ -52,7 +55,23 @@ const apiPut = (p, body) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+const apiPatch = (p, body) =>
+  fetchJson(p, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 const apiDelete = (p) => fetchJson(p, { method: "DELETE" });
+
+const LEADER_PROJECT_STATUSES = ["To Do", "In Progress", "On Hold", "Completed", "Cancelled"];
+const getLeaderStatus = (status) => status === "Planning" ? "To Do" : status;
+const getLeaderProgress = (status, currentProgress) => {
+  if (status === "To Do" || status === "Planning") return 0;
+  if (status === "In Progress") return 50;
+  if (status === "Completed") return 100;
+  const progress = Number(currentProgress);
+  return Number.isFinite(progress) ? progress : 0;
+};
 
 const emptyProject = {
   name: "",
@@ -78,7 +97,7 @@ const convertDMYtoYMD = (dmy) => {
   return `${parts[2]}-${parts[1]}-${parts[0]}`;
 };
 
-const ProjectsPage = ({ isLeader = false }) => {
+const ProjectsPage = ({ isLeader = false, readOnly = false, hideSubtitle = false, initialStatus = "All" }) => {
   const [projects, setProjects] = useState([]);
   const [teams, setTeams] = useState([]);
   const [form, setForm] = useState(emptyProject);
@@ -91,14 +110,27 @@ const ProjectsPage = ({ isLeader = false }) => {
   const [error, setError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedProjectLogs, setSelectedProjectLogs] = useState(null);
+  const [statusEditingId, setStatusEditingId] = useState(null);
+  const [statusSavingId, setStatusSavingId] = useState(null);
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
 
   const prefix = isLeader ? "/leader" : "/admin";
-  const getProjectsPath = isLeader ? "/leader/all-projects" : "/admin/projects";
+  const getProjectsPath = isLeader ? "/leader/projects" : "/admin/projects";
   const getTeamsPath = isLeader ? "/leader/all-teams" : "/admin/teams";
 
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus || "All");
+  }, [initialStatus]);
+
+  const visibleProjects = projects.filter((project) => {
+    if (!statusFilter || statusFilter === "All") return true;
+    if (statusFilter === "Ongoing") return !["Completed", "Cancelled"].includes(project.status);
+    return project.status === statusFilter;
+  });
 
   const fetchData = async () => {
     setLoading(true);
@@ -194,6 +226,40 @@ const ProjectsPage = ({ isLeader = false }) => {
     }
   };
 
+  const handleLeaderStatusChange = async (project, status) => {
+    if (status === project.status) {
+      setStatusEditingId(null);
+      return;
+    }
+
+    setStatusSavingId(project._id);
+    try {
+      const updatedProject = await apiPatch(
+        `/leader/projects/${project._id}/status`,
+        { status }
+      );
+      setProjects((currentProjects) =>
+        currentProjects.map((currentProject) =>
+          currentProject._id === project._id
+            ? {
+                ...currentProject,
+                status: updatedProject.status,
+                completion: updatedProject.completion,
+              }
+            : currentProject
+        )
+      );
+      setStatusEditingId(null);
+      toast.success("Project status updated successfully");
+    } catch (err) {
+      console.error("Error updating leader project status:", err);
+      setStatusEditingId(null);
+      toast.error(err.message || "Failed to update project status");
+    } finally {
+      setStatusSavingId(null);
+    }
+  };
+
   const handleDeleteClick = (project) => setDeleteTarget(project);
   const confirmDelete = async () => {
     if (!deleteTarget) return;
@@ -228,18 +294,43 @@ const ProjectsPage = ({ isLeader = false }) => {
   return (
     <div className="min-h-screen bg-background text-primary animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-10">
-        <div>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <h2 className="text-4xl font-black text-primary tracking-tight mb-2">Projects</h2>
-          <p className="text-secondary font-medium opacity-80">Track and manage organizational initiatives.</p>
+          {!hideSubtitle && <p className="text-secondary font-medium opacity-80">Track and manage organizational initiatives.</p>}
         </div>
-        <button
-          onClick={handleCreate}
-          className="flex items-center gap-2 bg-primary hover:bg-secondary text-white px-6 py-3 rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all duration-300 active:scale-95"
+        {!readOnly && (
+          <button
+            onClick={handleCreate}
+            className="flex items-center gap-2 bg-primary hover:bg-secondary text-white px-6 py-3 rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all duration-300 active:scale-95"
+          >
+            <Plus size={20} />
+            New Project
+          </button>
+        )}
+      </div>
+
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <AdminSelect
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          aria-label="Filter projects by status"
+          className="w-full max-w-xs rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-primary outline-none focus:border-primary"
         >
-          <Plus size={20} />
-          New Project
-        </button>
+          <option value="All">All project statuses</option>
+          <option value="Planning">Planning</option>
+          <option value="To Do">To Do</option>
+          <option value="In Progress">In Progress</option>
+          <option value="On Hold">On Hold</option>
+          <option value="Completed">Completed</option>
+          <option value="Ongoing">Ongoing</option>
+          <option value="Cancelled">Cancelled</option>
+        </AdminSelect>
+        {statusFilter !== "All" && (
+          <button type="button" onClick={() => { setStatusFilter("All"); clearCurrentDashboardFilter(); }} className="text-xs font-bold text-primary hover:underline">
+            Clear filter
+          </button>
+        )}
       </div>
 
       {error && (
@@ -265,11 +356,11 @@ const ProjectsPage = ({ isLeader = false }) => {
                   <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Status</th>
                   <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs">Progress</th>
                   <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs hidden md:table-cell">Teams</th>
-                  <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs text-right">Actions</th>
+                  {!readOnly && <th className="p-5 font-bold text-secondary uppercase tracking-widest text-xs text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {projects.map((p) => (
+                {visibleProjects.map((p) => (
                   <tr key={p._id} className="hover:bg-primary/5 transition-colors group">
                     <td className="p-5">
                       <div className="font-bold text-primary text-lg">{p.name}</div>
@@ -289,30 +380,76 @@ const ProjectsPage = ({ isLeader = false }) => {
                     </td>
                     <td className="p-5">
                       {(() => {
-                        const statusColors = {
-                          "Planning": "bg-cyan-50 text-[#1A9DC2] border-cyan-200",
-                          "In Progress": "bg-amber-50 text-amber-600 border-amber-200",
-                          "Completed": "bg-green-50 text-green-600 border-green-200",
-                          "On Hold": "bg-red-50 text-red-500 border-red-200"
-                        };
-                        const cls = statusColors[p.status] || "bg-gray-50 text-gray-500 border-gray-200";
+                        const displayStatus = isLeader ? getLeaderStatus(p.status) : p.status;
+                        const statusColors = isLeader
+                          ? {
+                              "To Do": "bg-cyan-50 text-[#1A9DC2] border-cyan-200",
+                              "In Progress": "bg-amber-50 text-amber-600 border-amber-200",
+                              Completed: "bg-green-50 text-green-600 border-green-200",
+                              "On Hold": "bg-red-50 text-red-500 border-red-200",
+                              Cancelled: "bg-gray-100 text-gray-600 border-gray-300",
+                            }
+                          : {
+                              Planning: "bg-cyan-50 text-[#1A9DC2] border-cyan-200",
+                              "In Progress": "bg-amber-50 text-amber-600 border-amber-200",
+                              Completed: "bg-green-50 text-green-600 border-green-200",
+                              "On Hold": "bg-red-50 text-red-500 border-red-200",
+                            };
+                        const cls = statusColors[displayStatus] || "bg-gray-50 text-gray-500 border-gray-200";
+                        if (isLeader && !readOnly && statusEditingId === p._id) {
+                          return (
+                            <AdminSelect
+                              autoFocus
+                              aria-label={`Update status for ${p.name}`}
+                              value={displayStatus}
+                              disabled={statusSavingId === p._id}
+                              onChange={(event) => handleLeaderStatusChange(p, event.target.value)}
+                              onBlur={() => {
+                                if (statusSavingId !== p._id) setStatusEditingId(null);
+                              }}
+                              className="w-36 rounded-xl border border-primary/20 bg-white px-3 py-2 text-xs font-bold text-primary outline-none focus:ring-4 focus:ring-primary/10 disabled:opacity-60"
+                            >
+                              {LEADER_PROJECT_STATUSES.map((status) => (
+                                <option key={status} value={status}>{status}</option>
+                              ))}
+                            </AdminSelect>
+                          );
+                        }
                         return (
-                          <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${cls}`}>
-                            {p.status}
-                          </span>
+                          isLeader && !readOnly ? (
+                            <button
+                              type="button"
+                              onClick={() => setStatusEditingId(p._id)}
+                              aria-label={`Change ${p.name} status`}
+                              className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-widest transition-opacity hover:opacity-75 ${cls}`}
+                            >
+                              {displayStatus}
+                            </button>
+                          ) : (
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${cls}`}>
+                              {p.status}
+                            </span>
+                          )
                         );
                       })()}
                     </td>
                     <td className="p-5">
+                      {(() => {
+                        const progress = isLeader
+                          ? getLeaderProgress(p.status, p.completion)
+                          : p.completion;
+                        return (
                       <div className="flex items-center gap-3">
                         <div className="flex-1 h-2 bg-gray-50 rounded-full overflow-hidden">
                           <div 
-                            className="h-full bg-primary transition-all duration-1000" 
-                            style={{ width: `${p.completion}%` }}
+                            className={`h-full bg-primary ${isLeader ? "transition-all duration-700 ease-in-out" : "transition-all duration-1000"}`}
+                            style={{ width: `${progress}%` }}
                           ></div>
                         </div>
-                        <span className="text-xs font-black text-primary">{p.completion}%</span>
+                        <span className="text-xs font-black text-primary">{progress}%</span>
                       </div>
+                        );
+                      })()}
                     </td>
                     <td className="p-5 hidden md:table-cell">
                       <div className="flex flex-wrap gap-1">
@@ -323,16 +460,18 @@ const ProjectsPage = ({ isLeader = false }) => {
                         ))}
                       </div>
                     </td>
-                    <td className="p-5 text-right">
-                      <div className="flex justify-end gap-2">
-                        <button onClick={() => handleEdit(p)} className="p-2 bg-primary/10 text-primary rounded-xl hover:bg-primary hover:text-white transition-all">
-                          <Edit2 size={18} />
-                        </button>
-                        <button onClick={() => handleDeleteClick(p)} className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all">
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </td>
+                    {!readOnly && (
+                      <td className="p-5 text-right">
+                        <div className="flex justify-end gap-2">
+                          <button onClick={() => handleEdit(p)} className="p-2 bg-primary/10 text-primary rounded-xl hover:bg-primary hover:text-white transition-all">
+                            <Edit2 size={18} />
+                          </button>
+                          <button onClick={() => handleDeleteClick(p)} className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all">
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -345,9 +484,9 @@ const ProjectsPage = ({ isLeader = false }) => {
 
       {/* Modal */}
       <AnimatePresence>
-        {isModalOpen && (
+        {!readOnly && isModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/20 backdrop-blur-md p-4">
-            <motion.div 
+            <Motion.div
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
@@ -409,17 +548,19 @@ const ProjectsPage = ({ isLeader = false }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-primary/70 uppercase tracking-widest ml-1">Lifecycle Status</label>
-                    <select
+                    <AdminSelect
                       name="status"
                       value={form.status}
                       onChange={handleInputChange}
                       className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl text-primary font-medium focus:ring-4 focus:ring-primary/10 focus:border-primary outline-none transition-all"
                     >
+                      {isLeader && <option value="To Do">To Do</option>}
                       <option value="Planning">Planning</option>
                       <option value="In Progress">In Progress</option>
                       <option value="Completed">Completed</option>
                       <option value="On Hold">On Hold</option>
-                    </select>
+                      {isLeader && <option value="Cancelled">Cancelled</option>}
+                    </AdminSelect>
                   </div>
 
                   <div className="space-y-1.5">
@@ -481,16 +622,16 @@ const ProjectsPage = ({ isLeader = false }) => {
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>
 
       {/* Delete Confirmation */}
       <AnimatePresence>
-        {deleteTarget && (
+        {!readOnly && deleteTarget && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-red-50 backdrop-blur-md p-4">
-            <motion.div 
+            <Motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9 }}
@@ -505,7 +646,7 @@ const ProjectsPage = ({ isLeader = false }) => {
                 <button onClick={cancelDelete} className="flex-1 px-6 py-4 font-bold text-secondary border border-gray-200 rounded-2xl hover:bg-gray-50 transition-all">Keep</button>
                 <button onClick={confirmDelete} className="flex-1 bg-red-500 hover:bg-red-500 text-white px-6 py-4 rounded-2xl font-bold shadow-xl shadow-red-500/20 transition-all">Delete</button>
               </div>
-            </motion.div>
+            </Motion.div>
           </div>
         )}
       </AnimatePresence>

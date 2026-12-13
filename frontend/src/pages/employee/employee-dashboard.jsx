@@ -1,60 +1,94 @@
-import React, { useEffect, useState } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
-import { Calendar, CheckCircle, Clock, FolderOpen, AlertCircle, ArrowUpRight, TrendingUp, Target, Layout, User, Layers, FileText, CheckSquare, Phone } from "lucide-react";
-import { motion } from "framer-motion";
-import { format } from "date-fns";
-import EmployeeSidebar from "./EmployeeSidebar";
-import DashboardNavbar from "../../components/DashboardNavbar";
+import React, { useCallback, useEffect, useState } from "react";
+import { addMonths, format, startOfMonth, endOfMonth } from "date-fns";
+import {
+  Briefcase,
+  Calendar,
+  CalendarCheck,
+  CheckSquare,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  FolderKanban,
+  Home,
+  Layers,
+  UserRound,
+} from "lucide-react";
+import AdminSidebar from "../admin/AdminSidebar";
 import Attendance from "./Attendance";
 import Leaves from "./Leaves";
 import Teams from "./Teams";
 import Tasks from "./Tasks";
 import Projects from "./Projects";
 import Profile from "./Profile";
-import ContactEmployeePage from "./ContactEmployee";
 import AdminWorkLogsPage from "../admin/AdminWorkLogsPage";
+import DashboardNavbar from "../../components/DashboardNavbar";
 import DashboardSkeleton from "../../components/DashboardSkeleton";
+import DashboardHeroBanner from "../../components/dashboard/DashboardHeroBanner";
+import DashboardKpiGrid from "../../components/dashboard/DashboardKpiGrid";
+import SummaryDonutCard from "../../components/dashboard/SummaryDonutCard";
+import { AdminModuleScope } from "../../components/AdminSelect";
+import { getNotificationTab } from "../../utils/notificationNavigation";
+import { saveActiveDashboardTab } from "../../utils/activeDashboardTab";
+import { readDashboardNavigation, writeDashboardNavigation } from "../../utils/dashboardNavigation";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
 const fetchJson = async (path, opts = {}) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+  const headers = { ...(opts.headers || {}) };
+  if (token && !headers.Authorization && !headers.authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    credentials: "include",
     ...opts,
+    headers,
   });
   if (!res.ok) {
-    let text = await res.text();
+    let responseBody = await res.text();
     try {
-      text = JSON.parse(text);
+      responseBody = JSON.parse(responseBody);
     } catch {
-      // Ignore JSON parse errors, use text as-is
+      // Retain the response text when the server does not return JSON.
     }
-    throw new Error((text && text.message) || res.statusText || "API error");
+    throw new Error(responseBody?.message || res.statusText || "API error");
   }
-  const t = await res.text();
-  return t ? JSON.parse(t) : null;
+
+  const responseBody = await res.text();
+  return responseBody ? JSON.parse(responseBody) : null;
 };
 
-const apiGet = (p) => fetchJson(p);
+const apiGet = (path) => fetchJson(path);
 
 const TABS = [
-  { id: "Dashboard", label: "Dashboard", icon: Layout },
-  { id: "Profile", label: "Profile", icon: User },
-  { id: "Attendance", label: "Attendance", icon: Calendar },
-  { id: "Work Activity Logs", label: "Work Activity Logs", icon: Clock },
+  { id: "Dashboard", label: "Dashboard", icon: Home },
+  { id: "Attendance", label: "Attendance", icon: CalendarCheck },
   { id: "My Tasks", label: "My Tasks", icon: CheckSquare },
+  { id: "My Projects", label: "My Projects", icon: FolderKanban },
   { id: "My Teams", label: "My Teams", icon: Layers },
-  { id: "My Projects", label: "My Projects", icon: FolderOpen },
-  { id: "Contact Employee", label: "Contact Employee", icon: Phone },
+  { id: "Work Activity Logs", label: "Work Activity Logs", icon: Clock },
   { id: "Apply Leave", label: "Apply Leave", icon: FileText },
+  { id: "Profile", label: "Profile", icon: UserRound },
 ];
 
+const statusColor = (status) => {
+  if (status === "Completed" || status === "Approved") return "#12637E";
+  if (status === "In Progress" || status === "Pending") return "#1A9DC2";
+  return "#94A3B8";
+};
+
+const getStatusBadgeClasses = (status) => {
+  const base = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold";
+  if (status === "Completed" || status === "Approved") return `${base} bg-[#E6F4F7] text-[#12637E]`;
+  if (status === "In Progress" || status === "Pending") return `${base} bg-[#E6F4F7] text-[#1A9DC2]`;
+  return `${base} bg-[#E6F4F7] text-[#94A3B8]`;
+};
+
 const EmployeeDashboard = () => {
-  const [active, setActive] = useState("Dashboard");
+  const [initialNavigation] = useState(() => readDashboardNavigation("hrms-active-employee-tab", TABS));
+  const [active, setActive] = useState(initialNavigation.tab);
+  const [dashboardFilter, setDashboardFilter] = useState(initialNavigation.filter);
   const [pageLoading, setPageLoading] = useState(true);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
@@ -65,324 +99,422 @@ const EmployeeDashboard = () => {
   });
   const [summary, setSummary] = useState(null);
   const [leaves, setLeaves] = useState([]);
-  const [leaveAllowance, setLeaveAllowance] = useState(12);
-  const [leavesRemaining, setLeavesRemaining] = useState(12);
+  const [leaveAllowance, setLeaveAllowance] = useState(null);
+  const [approvedLeaveDays, setApprovedLeaveDays] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [attendance, setAttendance] = useState({});
+  const [holidays, setHolidays] = useState([]);
+  const [loaded, setLoaded] = useState({});
+  const [loadErrors, setLoadErrors] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [profileVerified, setProfileVerified] = useState(true);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
-  const fetchAllData = async () => {
+  useEffect(() => {
+    saveActiveDashboardTab("hrms-active-employee-tab", active);
+  }, [active]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const navigation = readDashboardNavigation("hrms-active-employee-tab", TABS);
+      setActive(navigation.tab);
+      setDashboardFilter(navigation.filter);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const navigateTo = (tab, filter = {}) => {
+    setActive(tab);
+    setDashboardFilter(filter);
+    writeDashboardNavigation(tab, filter);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => setPageLoading(false), 400);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  const fetchAllData = useCallback(async () => {
     setLoading(true);
-    try {
-      const [summaryRes, leavesRes, tasksRes, projectsRes] = await Promise.all([
-        apiGet("/employee/dashboard").catch(() => null),
-        apiGet("/employee/leave/my").catch(() => ({ leaves: [], leaveAllowance: 12 })),
-        apiGet("/employee/tasks").catch(() => []),
-        apiGet("/employee/projects").catch(() => []),
-      ]);
-      setSummary(summaryRes);
-      const myLeaves = leavesRes?.leaves || leavesRes || [];
-      setLeaves(myLeaves);
-      const allowance = leavesRes?.leaveAllowance ?? 12;
-      setLeaveAllowance(allowance);
+    setLoadErrors([]);
 
-      try {
-        const now = new Date();
-        const yearStart = new Date(now.getFullYear(), 0, 1);
-        const yearEnd = new Date(now.getFullYear(), 11, 31, 23, 59, 59);
-        let used = 0;
-        for (const l of myLeaves) {
-          if (!l) continue;
-          const status = (l.status || "").toString().toLowerCase();
-          if (status !== "approved") continue;
-          const from = l.fromDate ? new Date(l.fromDate) : null;
-          const to = l.toDate ? new Date(l.toDate) : null;
-          if (!from || !to || isNaN(from) || isNaN(to)) continue;
-          const start = from < yearStart ? yearStart : from;
-          const end = to > yearEnd ? yearEnd : to;
-          if (end < start) continue;
-          used += Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    const now = new Date();
+    const start = format(startOfMonth(now), "yyyy-MM-dd");
+    const end = format(endOfMonth(now), "yyyy-MM-dd");
+    const holidaysStart = format(now, "yyyy-MM-dd");
+    const holidaysEnd = format(addMonths(now, 3), "yyyy-MM-dd");
+    const requests = [
+      { key: "summary", label: "dashboard summary", promise: apiGet("/employee/dashboard") },
+      { key: "leaves", label: "leave applications", promise: apiGet("/employee/leave/my") },
+      { key: "tasks", label: "assigned tasks", promise: apiGet("/employee/tasks") },
+      { key: "projects", label: "assigned projects", promise: apiGet("/employee/projects") },
+      { key: "attendance", label: "attendance records", promise: apiGet(`/employee/attendance?start=${start}&end=${end}`) },
+      { key: "holidays", label: "upcoming holidays", promise: apiGet(`/employee/holidays?start=${holidaysStart}&end=${holidaysEnd}`) },
+    ];
+
+    try {
+      const results = await Promise.allSettled(requests.map(({ promise }) => promise));
+      const errors = [];
+      results.forEach((result, index) => {
+        const { key, label } = requests[index];
+        if (result.status === "rejected") {
+          console.error(`Failed to load employee ${label}:`, result.reason);
+          errors.push(label);
+          setLoaded((current) => ({ ...current, [key]: false }));
+          return;
         }
-        setLeavesRemaining(Math.max(0, allowance - used));
-      } catch {
-        setLeavesRemaining(allowance);
-      }
-      setTasks(tasksRes || []);
-      setProjects(projectsRes || []);
-    } catch (err) {
-      console.error("Error fetching dashboard data:", err);
+
+        const data = result.value;
+        setLoaded((current) => ({ ...current, [key]: true }));
+        if (key === "summary") setSummary(data);
+        if (key === "leaves") {
+          setLeaves(Array.isArray(data?.leaves) ? data.leaves : Array.isArray(data) ? data : []);
+          setLeaveAllowance(Number.isFinite(data?.leaveAllowance) ? data.leaveAllowance : null);
+          setApprovedLeaveDays(Number.isFinite(data?.approvedUsedDays) ? data.approvedUsedDays : null);
+        }
+        if (key === "tasks") setTasks(Array.isArray(data) ? data : []);
+        if (key === "projects") setProjects(Array.isArray(data) ? data : []);
+        if (key === "attendance") setAttendance(data && typeof data === "object" ? data : {});
+        if (key === "holidays") setHolidays(Array.isArray(data) ? data : []);
+      });
+      setLoadErrors(errors);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchProfileStatus = async () => {
-    try {
-      const response = await apiGet("/employee/profile");
-      setProfileVerified(response?.profileVerified || false);
-    } catch (error) {
-      console.error("Error fetching profile status:", error);
-      setProfileVerified(false);
-    }
-  };
+  useEffect(() => {
+    if (active === "Dashboard") fetchAllData();
+  }, [active, fetchAllData]);
+
+  if (pageLoading) return <DashboardSkeleton role="employee" />;
+
+  const attendanceRecords = Object.values(attendance);
+  const presentDays = attendanceRecords.filter((record) => record?.checkIn).length;
+  const pendingLeaves = leaves.filter((leave) => leave.status === "Pending").length;
+  const completedTasks = tasks.filter((task) => task.status === "Completed").length;
+  const upcomingHolidays = holidays.filter((holiday) => holiday.type !== "WEEKEND").slice(0, 5);
+  const leaveBalance = leaveAllowance !== null && approvedLeaveDays !== null
+    ? Math.max(0, leaveAllowance - approvedLeaveDays)
+    : "--";
+  const taskStatusData = [
+    { name: "Pending", value: tasks.filter((task) => task.status === "Pending").length, color: statusColor("Pending") },
+    { name: "In Progress", value: tasks.filter((task) => task.status === "In Progress").length, color: statusColor("In Progress") },
+    { name: "Completed", value: completedTasks, color: statusColor("Completed") },
+  ];
+
+  const summaryCards = [
+    {
+      label: "Present Days This Month",
+      val: loaded.attendance ? presentDays : "--",
+      icon: <CalendarCheck size={18} />,
+      targetTab: "Attendance",
+      filter: { attendanceStatus: "Present" },
+    },
+    {
+      label: "Remaining Leave Balance",
+      val: loaded.leaves ? leaveBalance : "--",
+      icon: <FileText size={18} />,
+      targetTab: "Apply Leave",
+      filter: { leaveStatus: "All" },
+    },
+    {
+      label: "Pending Leave Applications",
+      val: loaded.leaves ? pendingLeaves : "--",
+      icon: <Clock size={18} />,
+      targetTab: "Apply Leave",
+      filter: { leaveStatus: "Pending" },
+    },
+    {
+      label: "Completed Tasks",
+      val: loaded.tasks ? completedTasks : "--",
+      icon: <CheckSquare size={18} />,
+      targetTab: "My Tasks",
+      filter: { taskStatus: "Completed" },
+    },
+    {
+      label: "Assigned Projects",
+      val: loaded.projects ? projects.length : "--",
+      icon: <Briefcase size={18} />,
+      targetTab: "My Projects",
+    },
+  ];
 
   const toggleCollapse = () => {
     const next = !isCollapsed;
     setIsCollapsed(next);
     try {
       localStorage.setItem("sidebar-collapsed", next.toString());
-    } catch (e) {
-      console.error(e);
+    } catch (error) {
+      console.error("Failed to save sidebar state:", error);
     }
   };
 
-  useEffect(() => {
-    const t = setTimeout(() => setPageLoading(false), 400);
-    return () => clearTimeout(t);
-  }, []);
-
-  useEffect(() => {
-    if (active === "Dashboard") {
-      fetchAllData();
-      fetchProfileStatus();
-    }
-  }, [active]);
-
-  if (pageLoading) return <DashboardSkeleton role="employee" />;
-
-  const leavesTaken = leaves.filter(l => l.status === 'Approved').reduce((sum, l) => sum + (l.totalDays || 0), 0);
-  const pendingLeaves = leaves.filter(l => l.status === 'Pending').length;
-  const tasksCompleted = tasks.filter(t => t.status === 'Completed').length;
-  const projectsAssigned = projects.length;
-
-  const taskStatusData = [
-    { name: 'Pending', value: tasks.filter(t => t.status === 'Pending').length },
-    { name: 'In Progress', value: tasks.filter(t => t.status === 'In Progress').length },
-    { name: 'Completed', value: tasks.filter(t => t.status === 'Completed').length },
-  ];
-
-  const leaveStatusData = [
-    { name: 'Pending', value: pendingLeaves },
-    { name: 'Approved', value: leaves.filter(l => l.status === 'Approved').length },
-    { name: 'Rejected', value: leaves.filter(l => l.status === 'Rejected').length },
-  ];
-
-  const COLORS = ['#12637E', '#1A9DC2', '#242736'];
-
   return (
-    <div className="min-h-screen flex bg-gray-50/50">
-      <EmployeeSidebar tabs={TABS} active={active} onChange={setActive} isCollapsed={isCollapsed} onToggleCollapse={toggleCollapse} />
+    <div className="flex admin-shell-bg text-text min-h-screen overflow-x-hidden">
+      <AdminSidebar
+        tabs={TABS}
+        active={active}
+        onChange={(tab) => navigateTo(tab)}
+        isCollapsed={isCollapsed}
+        onToggleCollapse={toggleCollapse}
+      />
 
-      <main className={`flex-1 min-h-screen overflow-x-hidden transition-all duration-300 ${isCollapsed ? "md:ml-20" : "md:ml-60"}`}>
-        <DashboardNavbar />
-        <div className={`p-6 md:p-8 space-y-12 transition-all duration-300 ${isCollapsed ? "max-w-none w-full" : "max-w-7xl mx-auto"}`}>
-        {active === "Dashboard" && (
-          <div className="animate-fadeIn space-y-12">
-            {/* Header */}
-            <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 animate-slideUp">
-              <div>
-                <h2 className="text-5xl font-black mb-3 text-primary tracking-tighter leading-tight">
-                  Welcome back, <span className="text-secondary">{summary?.employeeName || "Explorer"}</span>!
-                </h2>
-                <p className="text-lg font-semibold text-secondary/70 flex items-center gap-2">
-                  <Calendar size={18} />
-                  {format(new Date(), 'EEEE, MMMM do yyyy')}
-                </p>
-              </div>
-              {!profileVerified && (
-                <motion.div 
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="flex items-center gap-2 bg-amber-50 text-amber-600 px-4 py-2.5 rounded-xl text-[10px] font-black border border-amber-200 uppercase tracking-widest shadow-sm"
-                >
-                  <AlertCircle size={14} /> Verification Pending
-                </motion.div>
+      <main className={`flex-1 min-w-0 overflow-y-auto w-full transition-all duration-300 ${isCollapsed ? "md:ml-20" : "md:ml-56"}`}>
+        <DashboardNavbar
+          compact
+          hideBottomBorder
+          onProfileClick={() => navigateTo("Profile")}
+          onNotificationClick={(notification) => {
+            const tab = getNotificationTab(notification, "employee");
+            if (tab) navigateTo(tab);
+          }}
+        />
+        <div className="px-4 sm:px-6 lg:px-7 pt-2 sm:pt-3 pb-5 w-full">
+          {active === "Dashboard" && (
+            <section className={`flex flex-col h-full animate-fadeIn transition-all duration-300 ${isCollapsed ? "max-w-none w-full" : "max-w-[1380px] mx-auto"} space-y-4 sm:space-y-5`}>
+              <DashboardHeroBanner
+                userName={summary?.employeeName || localStorage.getItem("name") || ""}
+                roleLabel="Employee"
+                currentTime={currentTime}
+                attendanceRole="employee"
+              />
+
+              {loadErrors.length > 0 && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                  Some personal dashboard data could not be loaded: {loadErrors.join(", ")}.
+                </div>
               )}
-            </header>
 
-            {/* Quick Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-              {[
-                { label: "Leaves Utilized", val: leavesTaken, icon: <Calendar />, color: "bg-cyan-50 text-[#12637E]", desc: "Approved days" },
-                { label: "Pending Requests", val: pendingLeaves, icon: <Clock />, color: "bg-amber-50 text-amber-600", desc: "Awaiting review" },
-                { label: "Tasks Finished", val: tasksCompleted, icon: <CheckCircle />, color: "bg-green-50 text-green-600", desc: "Milestones met" },
-                { label: "Active Projects", val: projectsAssigned, icon: <FolderOpen />, color: "bg-blue-50 text-[#1A9DC2]", desc: "Live assignments" },
-              ].map((stat, i) => (
-                <motion.div
-                  key={stat.label}
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.1, duration: 0.5 }}
-                  className="card-premium p-8 group relative overflow-hidden"
-                >
-                  <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                    {React.cloneElement(stat.icon, { size: 80 })}
-                  </div>
+              <DashboardKpiGrid cards={summaryCards} onNavigate={navigateTo} />
 
-                  <div className="flex items-center justify-between mb-6">
-                    <div className={`p-4 rounded-2xl ${stat.color} shadow-inner group-hover:scale-110 transition-all duration-300`}>
-                      {React.cloneElement(stat.icon, { size: 28 })}
+              <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+                <SummaryDonutCard
+                  title="My Task Summary"
+                  icon={<CheckSquare size={15} />}
+                  actionLabel="View All"
+                  onAction={() => navigateTo("My Tasks", { taskStatus: "All" })}
+                  slices={taskStatusData}
+                  totalCount={loaded.tasks ? tasks.length : 0}
+                  centerLabel="Assigned Tasks"
+                  onSliceClick={(item) => navigateTo("My Tasks", { taskStatus: item.name })}
+                />
+
+                <section className="lg:col-span-7 min-w-0 bg-surface border border-border rounded-2xl p-5 shadow-sm flex flex-col">
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-2xl admin-teal-badge flex items-center justify-center shrink-0">
+                        <Calendar size={18} />
+                      </div>
+                      <h3 className="text-[15px] font-extrabold text-text tracking-tight">My Recent Leave Applications</h3>
                     </div>
-                    <ArrowUpRight className="text-gray-300 group-hover:text-primary transition-colors" size={20} />
+                    <button
+                      type="button"
+                      onClick={() => navigateTo("Apply Leave", { leaveStatus: "All" })}
+                      className="text-xs font-bold text-primary hover:underline"
+                    >
+                      View All
+                    </button>
                   </div>
-
-                  <div className="space-y-1">
-                    <div className="text-4xl font-black text-primary tracking-tight">
-                      {loading ? <span className="animate-pulse text-gray-200">---</span> : stat.val}
+                  {loading || !loaded.leaves || leaves.length === 0 ? (
+                    <div className="flex min-h-[260px] flex-1 items-center justify-center text-center text-sm text-text-secondary">
+                      {loading ? "Loading leave applications..." : !loaded.leaves ? "Leave applications are unavailable." : "No leave applications yet."}
                     </div>
-                    <div className="text-[11px] font-black text-secondary/60 uppercase tracking-[0.25em]">{stat.label}</div>
-                    <div className="text-[10px] text-secondary/60 mt-1 font-medium">{stat.desc}</div>
+                  ) : (
+                    <div className="flex-1 overflow-x-auto">
+                      <table className="w-full table-fixed border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-border bg-background/70">
+                            <th className="w-[17%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              From Date
+                            </th>
+                            <th className="w-[17%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              To Date
+                            </th>
+                            <th className="w-[13%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Duration
+                            </th>
+                            <th className="w-[28%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Leave Type
+                            </th>
+                            <th className="w-[25%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Status
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {leaves.slice(0, 5).map((leave) => (
+                            <tr key={leave._id} className="hover:bg-background/50 transition-colors">
+                              <td className="w-[17%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                {leave.fromDate ? new Date(leave.fromDate).toLocaleDateString("en-GB") : "—"}
+                              </td>
+                              <td className="w-[17%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                {leave.toDate ? new Date(leave.toDate).toLocaleDateString("en-GB") : "—"}
+                              </td>
+                              <td className="w-[13%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                {Number.isFinite(leave.totalDays) ? leave.totalDays : "—"}
+                              </td>
+                              <td className="w-[28%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                {leave.leaveType || "Other"}
+                              </td>
+                              <td className="w-[25%] px-4 py-3.5 text-left align-middle">
+                                <span className={getStatusBadgeClasses(leave.status || "Pending")}>
+                                  {leave.status || "Unknown"}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+                <section className="lg:col-span-7 min-w-0 bg-surface border border-border rounded-2xl p-5 shadow-sm flex min-h-[180px] flex-col">
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-2xl admin-teal-badge flex items-center justify-center shrink-0">
+                        <ClipboardCheck size={18} />
+                      </div>
+                      <h3 className="text-[15px] font-extrabold text-text tracking-tight">My Recent Tasks</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo("My Tasks", { taskStatus: "All" })}
+                      className="text-xs font-bold text-primary hover:underline"
+                    >
+                      View All
+                    </button>
                   </div>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Visualization Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-              <div className="bg-white p-10 rounded-[3rem] shadow-2xl border border-gray-200">
-                <h3 className="text-xl font-black text-primary tracking-tight mb-8 flex items-center gap-3">
-                  <Target size={20} className="text-secondary" /> Task Distribution
-                </h3>
-                <div className="h-[300px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={taskStatusData}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 900, fill: '#12637E' }} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 900, fill: '#12637E' }} />
-                      <Tooltip 
-                        contentStyle={{ borderRadius: '1.5rem', border: 'none', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', fontSize: '10px', fontWeight: '900' }}
-                        cursor={{ fill: 'rgba(18, 99, 126, 0.05)' }}
-                      />
-                      <Bar dataKey="value" fill="#12637E" radius={[10, 10, 0, 0]} barSize={40} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="bg-white p-10 rounded-[3rem] shadow-2xl border border-gray-200">
-                <h3 className="text-xl font-black text-primary tracking-tight mb-8 flex items-center gap-3">
-                  <Calendar size={20} className="text-secondary" /> Leave Allocation
-                </h3>
-                <div className="h-[300px] w-full flex items-center justify-center">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={leaveStatusData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={100}
-                        paddingAngle={5}
-                        dataKey="value"
-                      >
-                        {leaveStatusData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={{ borderRadius: '1.5rem', border: 'none', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)', fontSize: '10px', fontWeight: '900' }} />
-                      <Legend verticalAlign="bottom" height={36} wrapperStyle={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Live Feed Tables */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-              {/* Task Feed */}
-              <div className="bg-white p-10 rounded-[3rem] shadow-2xl border border-gray-200 overflow-hidden flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-8">
-                  <h3 className="text-xl font-black text-primary tracking-tight">Active Tasks</h3>
-                  <button onClick={() => setActive("My Tasks")} className="text-[10px] font-black text-primary uppercase tracking-widest hover:translate-x-1 transition-transform flex items-center gap-1">
-                    Full Log <ArrowUpRight size={14} />
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead className="bg-gray-50/50">
-                      <tr>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest">Project</th>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest hidden sm:table-cell">Initiator</th>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {tasks.length === 0 ? (
-                        <tr><td colSpan="3" className="p-10 text-center text-secondary font-medium italic">No active tasks</td></tr>
-                      ) : (
-                        tasks.slice(0, 5).map((t) => (
-                          <tr key={t._id} className="hover:bg-gray-50/50 transition-colors">
-                            <td className="p-4 font-bold text-primary text-sm">{t.project?.name || "System Task"}</td>
-                            <td className="p-4 hidden sm:table-cell text-secondary font-medium text-xs">{t.assignedBy?.name || "Admin"}</td>
-                            <td className="p-4 text-right">
-                              <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${
-                                t.status === "Completed" ? "bg-green-50 text-green-600" :
-                                t.status === "In Progress" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-500"
-                              }`}>
-                                {t.status}
-                              </span>
-                            </td>
+                  {loading || !loaded.tasks || tasks.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center text-center text-sm text-text-secondary">
+                      {loading ? "Loading tasks..." : !loaded.tasks ? "Tasks are unavailable." : "No tasks assigned."}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto w-full">
+                      <table className="w-full table-fixed border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-border bg-background/70">
+                            <th className="w-[50%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Task
+                            </th>
+                            <th className="w-[30%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Project
+                            </th>
+                            <th className="w-[20%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Status
+                            </th>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {tasks.slice(0, 5).map((task) => {
+                            const taskTitle = task.description || task.title || "Task";
+                            return (
+                              <tr key={task._id} className="hover:bg-background/50 transition-colors">
+                                <td className="w-[50%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                  <div className="line-clamp-2" title={taskTitle}>
+                                    {taskTitle}
+                                  </div>
+                                </td>
+                                <td className="w-[30%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                  <div className="line-clamp-2" title={task.project?.name || "—"}>
+                                    {task.project?.name || "—"}
+                                  </div>
+                                </td>
+                                <td className="w-[20%] px-4 py-3.5 text-left align-middle">
+                                  <span className={getStatusBadgeClasses(task.status)}>
+                                    {task.status || "Unknown"}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {tasks.length === 0 && (
+                            <tr>
+                              <td colSpan="3" className="px-4 py-3.5 text-center text-sm font-medium text-text-secondary">
+                                No tasks assigned.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
 
-              {/* Leave Feed */}
-              <div className="bg-white p-10 rounded-[3rem] shadow-2xl border border-gray-200 overflow-hidden flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-8">
-                  <h3 className="text-xl font-black text-primary tracking-tight">Recent Leave Logs</h3>
-                  <button onClick={() => setActive("Apply Leave")} className="text-[10px] font-black text-primary uppercase tracking-widest hover:translate-x-1 transition-transform flex items-center gap-1">
-                    Manage <ArrowUpRight size={14} />
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead className="bg-gray-50/50">
-                      <tr>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest">Commencement</th>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest">Duration</th>
-                        <th className="p-4 text-[10px] font-black text-secondary uppercase tracking-widest text-right">Authorization</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {leaves.length === 0 ? (
-                        <tr><td colSpan="3" className="p-10 text-center text-secondary font-medium italic">No leave history detected</td></tr>
-                      ) : (
-                        leaves.slice(0, 5).map((l) => (
-                          <tr key={l._id} className="hover:bg-gray-50/50 transition-colors">
-                            <td className="p-4 font-bold text-primary text-sm">{new Date(l.fromDate).toLocaleDateString('en-GB')}</td>
-                            <td className="p-4 text-secondary font-black text-xs">{l.totalDays ?? 0} DAYS</td>
-                            <td className="p-4 text-right">
-                              <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${
-                                l.status === "Approved" ? "bg-green-50 text-green-600" :
-                                l.status === "Pending" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-500"
-                              }`}>
-                                {l.status}
-                              </span>
-                            </td>
+                <section className="lg:col-span-5 min-w-0 bg-surface border border-border rounded-2xl p-5 shadow-sm">
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-2xl admin-teal-badge flex items-center justify-center shrink-0">
+                        <CalendarCheck size={18} />
+                      </div>
+                      <h3 className="text-[15px] font-extrabold text-text tracking-tight">Upcoming Holidays</h3>
+                    </div>
+                  </div>
+                  {loading ? (
+                    <p className="py-4 text-sm text-text-secondary">Loading holidays...</p>
+                  ) : !loaded.holidays ? (
+                    <p className="py-4 text-sm text-text-secondary">Upcoming holidays are unavailable.</p>
+                  ) : upcomingHolidays.length === 0 ? (
+                    <p className="py-4 text-sm text-text-secondary">No upcoming public holidays.</p>
+                  ) : (
+                    <div className="overflow-x-auto w-full">
+                      <table className="w-full table-fixed border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-border bg-background/70">
+                            <th className="w-[55%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Holiday Name
+                            </th>
+                            <th className="w-[25%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Date
+                            </th>
+                            <th className="w-[20%] px-4 py-3.5 text-left align-middle text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+                              Day
+                            </th>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {upcomingHolidays.map((holiday) => (
+                            <tr key={`${holiday._id || holiday.date}-${holiday.description}`} className="hover:bg-background/50 transition-colors">
+                              <td className="w-[55%] px-4 py-3.5 text-left align-middle text-[13px] font-semibold text-text">
+                                {holiday.name || holiday.title || holiday.description || "Holiday"}
+                              </td>
+                              <td className="w-[25%] px-4 py-3.5 text-left align-middle text-[13px] text-text">
+                                {new Date(holiday.date).toLocaleDateString("en-GB")}
+                              </td>
+                              <td className="w-[20%] px-4 py-3.5 text-left align-middle text-[13px] text-text-secondary">
+                                {format(new Date(holiday.date), "EEE")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
               </div>
-            </div>
-          </div>
-        )}
+            </section>
+          )}
 
-        {active === "Attendance" && <Attendance />}
-        {active === "Work Activity Logs" && <AdminWorkLogsPage />}
-        {active === "Apply Leave" && <Leaves />}
-        {active === "My Teams" && <Teams />}
-        {active === "My Tasks" && <Tasks />}
-        {active === "My Projects" && <Projects />}
-        {active === "Profile" && <Profile />}
-        {active === "Contact Employee" && <ContactEmployeePage />}
+          {active !== "Dashboard" && (
+            <AdminModuleScope>
+              {active === "Attendance" && <Attendance initialStatus={dashboardFilter.attendanceStatus} />}
+              {active === "Work Activity Logs" && <AdminWorkLogsPage hideSubtitle />}
+              {active === "Apply Leave" && <Leaves initialStatus={dashboardFilter.leaveStatus} />}
+              {active === "My Teams" && <Teams />}
+              {active === "My Tasks" && <Tasks initialStatus={dashboardFilter.taskStatus} />}
+              {active === "My Projects" && <Projects />}
+              {active === "Profile" && <Profile />}
+            </AdminModuleScope>
+          )}
         </div>
       </main>
     </div>

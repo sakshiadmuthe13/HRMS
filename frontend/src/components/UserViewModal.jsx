@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useCallback, useState, useEffect } from "react";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { X, User, Briefcase, Calendar, IndianRupee, FileText, CheckCircle, XCircle, File, Eye } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
@@ -15,31 +15,26 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch {
+      // Keep the response text when it is not JSON.
+    }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
   return t ? JSON.parse(t) : null;
 };
 
-const UserViewModal = ({ isOpen, onClose, userId }) => {
+const UserViewModal = ({ isOpen, onClose, userId, apiPrefix = "/admin/users", adminRolePresentation = false }) => {
   const [activeTab, setActiveTab] = useState("basic");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (isOpen && userId) {
-      fetchUserFullDetails();
-      setActiveTab("basic");
-    }
-  }, [isOpen, userId]);
-
-  const fetchUserFullDetails = async () => {
+  const fetchUserFullDetails = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const res = await fetchJson(`/admin/users/${userId}/view`);
+      const res = await fetchJson(`${apiPrefix}/${userId}/view`);
       setData(res);
     } catch (err) {
       console.error(err);
@@ -47,9 +42,22 @@ const UserViewModal = ({ isOpen, onClose, userId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [apiPrefix, userId]);
+
+  useEffect(() => {
+    if (isOpen && userId) {
+      fetchUserFullDetails();
+      setActiveTab("basic");
+    }
+  }, [isOpen, userId, fetchUserFullDetails]);
 
   if (!isOpen) return null;
+
+  const displayRole = (user) => {
+    if (adminRolePresentation && user?.role === "team_lead") return "Team Lead";
+    if (adminRolePresentation && user?.role === "tech_lead") return "Tech Lead";
+    return user?.role || "N/A";
+  };
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "N/A";
@@ -75,14 +83,14 @@ const UserViewModal = ({ isOpen, onClose, userId }) => {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-primary/30 backdrop-blur-md">
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="absolute inset-0 cursor-default"
           onClick={onClose}
         />
-        <motion.div
+        <Motion.div
           initial={{ scale: 0.95, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 20 }}
@@ -95,7 +103,7 @@ const UserViewModal = ({ isOpen, onClose, userId }) => {
                 {loading ? "Loading Profile..." : data?.user?.name || "User Profile"}
               </h3>
               <p className="text-secondary text-xs font-semibold opacity-70">
-                {data?.user?.position} • <span className="uppercase">{data?.user?.role}</span>
+                {data?.user?.position} • <span className="uppercase">{displayRole(data?.user)}</span>
               </p>
             </div>
             <button
@@ -174,7 +182,7 @@ const UserViewModal = ({ isOpen, onClose, userId }) => {
                       {[
                         { label: "Assigned Position", val: data.user.position || "N/A" },
                         { label: "Date of Joining", val: formatDate(data.user.dateOfJoining) },
-                        { label: "Access Privilege (Role)", val: data.user.role?.toUpperCase() || "N/A" },
+                        { label: "Access Privilege (Role)", val: displayRole(data.user).toUpperCase() },
                         { label: "Annual Leave Allowance", val: `${data.user.leaveAllowance ?? 12} Days` },
                       ].map((item, idx) => (
                         <div key={idx} className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
@@ -435,7 +443,7 @@ const UserViewModal = ({ isOpen, onClose, userId }) => {
               </div>
             </div>
           )}
-        </motion.div>
+        </Motion.div>
       </div>
     </AnimatePresence>
   );

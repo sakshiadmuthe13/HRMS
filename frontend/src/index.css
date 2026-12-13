@@ -17,7 +17,13 @@
 }
 
 :root {
-  --font-sans: 'Inter', 'Outfit', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-weight-page-heading: 700;
+  --font-weight-section-heading: 600;
+  --font-weight-card-heading: 600;
+  --font-weight-table-heading: 600;
+  --font-weight-body: 400;
+  --font-weight-control: 500;
 
   /* Backgrounds */
   --color-bg-app:       #F9FAFB;   /* page / outermost background */
@@ -96,8 +102,9 @@
 [data-theme="dark"] .bg-blue-50 {
   background-color: rgba(26, 157, 194, 0.1) !important;
 }
-[data-theme="dark"] .bg-green-50 {
-  background-color: rgba(34, 197, 94, 0.1) !important;
+[data-theme="dark"] .bg-green-50,
+[data-theme="dark"] .bg-emerald-50 {
+  background-color: rgba(34, 197, 94, 0.12) !important;
 }
 [data-theme="dark"] .bg-red-50 {
   background-color: rgba(239, 68, 68, 0.1) !important;
@@ -158,6 +165,73 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
+}
+
+/* Global HRMS typography: Inter family plus shared semantic weight tokens. */
+body * {
+  font-family: var(--font-sans) !important;
+}
+
+/* Shared page top gutter matches the Employee Management reference. */
+.hrms-page-gutter {
+  padding-top: 0.5rem !important;
+}
+
+.hrms-page-content > :first-child {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+}
+
+@media (min-width: 640px) {
+  .hrms-page-gutter {
+    padding-top: 0.75rem !important;
+  }
+}
+
+h1,
+h2,
+h1[class],
+h2[class] {
+  font-weight: var(--font-weight-page-heading) !important;
+}
+
+h3,
+h4,
+h5,
+h6,
+h3[class],
+h4[class],
+h5[class],
+h6[class] {
+  font-weight: var(--font-weight-section-heading) !important;
+}
+
+th,
+th[class] {
+  font-weight: var(--font-weight-table-heading) !important;
+}
+
+p,
+td,
+p[class],
+td[class] {
+  font-weight: var(--font-weight-body) !important;
+}
+
+button,
+input,
+select,
+textarea,
+label {
+  font-family: var(--font-sans) !important;
+  font-weight: var(--font-weight-control) !important;
+}
+
+.font-semibold,
+.font-bold,
+.font-extrabold,
+.font-black {
+  font-weight: var(--font-weight-card-heading) !important;
 }
 
 /* Modern Card Style */
@@ -358,3 +432,342 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 .table-premium tr:hover td {
   background-color: rgba(18, 99, 126, 0.02);
 }
+
+/* Admin Dashboard Light-Blue / Off-White Theme & Teal Accents */
+.admin-shell-bg {
+  background-color: #F4F8FB;
+}
+[data-theme="dark"] .admin-shell-bg {
+  background-color: var(--color-bg-app);
+}
+
+.admin-teal-badge {
+  background-color: #E6F4F7;
+  color: #12637E;
+}
+[data-theme="dark"] .admin-teal-badge {
+  background-color: rgba(26, 157, 194, 0.16);
+  color: #38BDF8;
+}
+
+.admin-hero-banner {
+  background: linear-gradient(100deg, #F2FAFC 0%, #E6F4F8 52%, #D7EDF4 100%);
+  border-color: #D2E6EE;
+}
+[data-theme="dark"] .admin-hero-banner {
+  background: linear-gradient(125deg, #111827 0%, #122331 60%, #152D3D 100%);
+  border-color: var(--color-border);
+}
+
+.admin-hero-datetime-card {
+  background-color: #FBFBF8;
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 10px -2px rgba(18, 99, 126, 0.08);
+}
+[data-theme="dark"] .admin-hero-datetime-card {
+  background-color: rgba(17, 24, 39, 0.85);
+  border-color: var(--color-border);
+  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+}
+
+/* Shared visual system for the remaining Admin modules.
+   The scope is applied only inside AdminDashboard so shared HR/Leader/Employee pages stay unchanged. */
+.admin-module-surface {
+  width: 100%;
+  max-width: 1380px;
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--color-text-primary);
+}
+
+.admin-module-surface > * {
+  width: 100%;
+  max-width: none !important;
+  min-height: 0 !important;
+  margin-inline: 0 !important;
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+}
+
+.admin-module-surface > .admin-work-logs-page,
+.admin-module-surface > .admin-salary-page {
+  padding-inline: 0 !important;
+}
+
+.admin-module-surface > div > :first-child {
+  margin-bottom: 1.25rem !important;
+}
+
+.admin-module-surface h2 {
+  color: var(--color-text-primary) !important;
+  font-size: clamp(1.5rem, 2vw, 1.875rem) !important;
+  font-weight: 800 !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.025em;
+}
+
+.admin-module-surface h3 {
+  color: var(--color-text-primary) !important;
+  font-size: 1.125rem !important;
+  font-weight: 700 !important;
+  line-height: 1.4 !important;
+}
+
+/* Keep page titles clean; leave icons in controls, tables, and cards alone. */
+.admin-module-surface > div > :first-child > div:first-child > div:first-child:has(> svg),
+.admin-module-surface h2 > svg {
+  display: none !important;
+}
+
+.admin-module-surface [class~="rounded-[2.5rem]"],
+.admin-module-surface [class~="rounded-[2rem]"],
+.admin-module-surface [class~="rounded-3xl"] {
+  border-radius: 1rem !important;
+}
+
+.admin-module-surface [class~="shadow-2xl"],
+.admin-module-surface [class~="shadow-xl"] {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(18, 99, 126, 0.05) !important;
+}
+
+.admin-module-surface [class~="bg-white"] {
+  background-color: var(--color-bg-card) !important;
+}
+
+.admin-module-surface input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-module-surface select,
+.admin-module-surface textarea {
+  border-color: var(--color-border) !important;
+  border-radius: 10px !important;
+  color: var(--color-text-primary) !important;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+}
+
+.admin-module-surface input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-module-surface select:not([multiple]) {
+  min-height: 40px;
+}
+
+.admin-module-surface input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-module-surface select,
+.admin-module-surface textarea {
+  background-color: var(--color-bg-card) !important;
+}
+
+.admin-module-surface select:not([multiple]) {
+  appearance: none;
+  padding-right: 2.5rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2312637E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+}
+
+.admin-module-surface select option {
+  background-color: var(--color-bg-card);
+  color: var(--color-text-primary);
+}
+
+.admin-module-surface select option:checked,
+.admin-module-surface select option:hover {
+  background-color: #e6f4f7;
+  color: #12637e;
+}
+
+.admin-custom-select {
+  position: relative;
+  min-width: 0;
+}
+
+.admin-module-surface .admin-custom-select-native {
+  position: absolute !important;
+  z-index: -1;
+  width: 1px !important;
+  min-width: 0 !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.admin-custom-select-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.admin-custom-select-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+}
+
+.admin-custom-select-trigger:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(18, 99, 126, 0.12);
+}
+
+.admin-custom-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.admin-custom-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-custom-select-chevron {
+  flex: 0 0 auto;
+  color: var(--color-primary);
+  transition: transform 160ms ease;
+}
+
+.admin-custom-select-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.admin-custom-select-menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-bg-card);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(18, 99, 126, 0.07);
+  color: var(--color-text-primary);
+}
+
+.admin-custom-select-option {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.admin-custom-select-option:hover,
+.admin-custom-select-option.is-active,
+.admin-custom-select-option.is-selected {
+  background: #e6f4f7;
+  color: #12637e;
+}
+
+.admin-custom-select-option.is-selected {
+  font-weight: 650;
+}
+
+.admin-custom-select-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.admin-module-surface .generate-letter-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-module-surface .generate-letter-page select,
+.admin-module-surface .generate-letter-page textarea,
+.admin-module-surface .generate-letter-page .admin-custom-select-trigger,
+.admin-module-surface .generate-letter-page .admin-custom-select-option {
+  font-size: 0.9375rem;
+}
+
+.admin-module-surface input:focus,
+.admin-module-surface select:focus,
+.admin-module-surface textarea:focus {
+  border-color: var(--color-primary) !important;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(18, 99, 126, 0.1);
+}
+
+.admin-module-surface table {
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--color-text-primary);
+}
+
+.admin-module-surface thead th {
+  background-color: var(--color-bg-app) !important;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary) !important;
+  font-size: 0.6875rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.06em !important;
+  padding: 0.75rem 1rem !important;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-module-surface [class~="overflow-y-auto"] table thead th,
+.admin-module-surface [class~="overflow-auto"] table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.admin-module-surface tbody td {
+  border-color: var(--color-border) !important;
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  padding: 0.75rem 1rem !important;
+  vertical-align: middle;
+}
+
+.admin-module-surface tbody tr:hover td {
+  background-color: rgba(18, 99, 126, 0.035);
+}
+
+.admin-module-surface button[class~="bg-primary"] {
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 12px rgba(18, 99, 126, 0.13);
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.admin-module-surface button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .admin-module-surface .overflow-x-auto > table {
+    min-width: 640px;
+  }
+
+  .admin-module-surface thead th,
+  .admin-module-surface tbody td {
+    padding: 0.625rem 0.75rem !important;
+  }
+}
+

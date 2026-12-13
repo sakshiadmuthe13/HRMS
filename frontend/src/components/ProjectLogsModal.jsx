@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { Clock, Calendar, X, ExternalLink, Image, CheckCircle2, User, Layers, FileText } from "lucide-react";
 import ProfileAvatar from "./ProfileAvatar";
+import { isLeaderRole } from "../utils/roleRouting";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000/api";
 
@@ -18,7 +19,7 @@ const fetchJson = async (path, opts = {}) => {
   });
   if (!res.ok) {
     let text = await res.text();
-    try { text = JSON.parse(text); } catch { }
+    try { text = JSON.parse(text); } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -31,7 +32,7 @@ export default function ProjectLogsModal({ isOpen, onClose, project }) {
   const [selectedUserFilter, setSelectedUserFilter] = useState("All");
 
   const role = localStorage.getItem("role") || "admin";
-  const prefix = role === "leader" ? "/leader" : (role === "employee" ? "/employee" : "/admin");
+  const prefix = isLeaderRole({ role, position: localStorage.getItem("position") }) ? "/leader" : (role === "employee" ? "/employee" : "/admin");
 
   useEffect(() => {
     if (isOpen && project) {
@@ -78,14 +79,14 @@ export default function ProjectLogsModal({ isOpen, onClose, project }) {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <motion.div
+        <Motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="absolute inset-0 bg-black/60 backdrop-blur-sm"
           onClick={onClose}
         />
-        <motion.div
+        <Motion.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
@@ -238,7 +239,7 @@ export default function ProjectLogsModal({ isOpen, onClose, project }) {
               Close
             </button>
           </div>
-        </motion.div>
+        </Motion.div>
       </div>
     </AnimatePresence>
   );

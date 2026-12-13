@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { clearCurrentDashboardFilter } from "../../utils/dashboardNavigation";
+import AdminSelect from "../../components/AdminSelect";
+import DashboardKpiGrid from "../../components/dashboard/DashboardKpiGrid";
+import { motion as Motion } from "framer-motion";
 import {
   ClipboardList,
   Search,
@@ -9,7 +12,6 @@ import {
   CheckCircle2,
   User,
   Briefcase,
-  RefreshCw,
   ExternalLink,
   FileText,
   Plus,
@@ -38,7 +40,7 @@ const fetchJson = async (path, opts = {}) => {
     let text = await res.text();
     try {
       text = JSON.parse(text);
-    } catch {}
+    } catch { text = String(text); }
     throw new Error(text?.message || res.statusText || "API error");
   }
   const t = await res.text();
@@ -79,11 +81,11 @@ const statusIcon = (status) => {
   }
 };
 
-export default function AdminTasksPage() {
+export default function AdminTasksPage({ readOnly = false, initialStatus = "All" }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [search, setSearch] = useState("");
 
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -99,6 +101,10 @@ export default function AdminTasksPage() {
     file: null,
   });
   const [assignLoading, setAssignLoading] = useState(false);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus || "All");
+  }, [initialStatus]);
 
   const fetchAssignModalData = async () => {
     try {
@@ -172,7 +178,7 @@ export default function AdminTasksPage() {
 
       if (!res.ok) {
         let text = await res.text();
-        try { text = JSON.parse(text); } catch {}
+        try { text = JSON.parse(text);         } catch { text = String(text); }
         throw new Error(text?.message || res.statusText || "API error");
       }
 
@@ -246,68 +252,50 @@ export default function AdminTasksPage() {
             <h2 className="text-3xl font-black text-primary tracking-tight">
               All Tasks
             </h2>
-            <p className="text-xs font-bold text-secondary/60 uppercase tracking-widest mt-1">
-              System-Wide Task Overview
-            </p>
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              setShowAssignModal(true);
-              if (employees.length === 0) fetchAssignModalData();
-            }}
-            className="flex items-center gap-2 px-5 py-3 bg-primary text-white hover:bg-primary/90 rounded-2xl text-xs font-bold shadow-lg shadow-primary/20 transition-all"
-          >
-            <Plus size={18} /> Assign Task
-          </button>
-          <button
-            onClick={fetchTasks}
-            className="p-3 bg-primary/10 hover:bg-primary/20 rounded-2xl text-primary transition-all"
-            title="Refresh"
-          >
-            <RefreshCw size={20} />
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => {
+                setShowAssignModal(true);
+                if (employees.length === 0) fetchAssignModalData();
+              }}
+              className="flex items-center gap-2 px-5 py-3 bg-primary text-white hover:bg-primary/90 rounded-2xl text-xs font-bold shadow-lg shadow-primary/20 transition-all"
+            >
+              <Plus size={18} /> Assign Task
+            </button>
+          )}
         </div>
       </div>
 
       {/* Stats Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-        {[
-          { label: "Total Tasks", val: stats.total, color: "bg-primary/10 text-primary" },
-          { label: "Completed", val: stats.completed, color: "bg-emerald-50 text-emerald-600" },
-          { label: "In Progress", val: stats.inProgress, color: "bg-amber-50 text-amber-600" },
-          { label: "Delayed", val: stats.delayed, color: "bg-red-50 text-red-600" },
-        ].map((s, i) => (
-          <motion.div
-            key={s.label}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className="card-premium p-6 flex flex-col gap-2"
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-lg ${s.color}`}>
-              {s.val}
-            </div>
-            <div className="text-[10px] font-black text-secondary/50 uppercase tracking-widest">
-              {s.label}
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <DashboardKpiGrid
+        columnsClassName="grid-cols-2 gap-4 sm:grid-cols-4"
+        showActions={false}
+        cards={[
+          { label: "Total Tasks", val: stats.total, icon: <ClipboardList size={18} /> },
+          { label: "Completed", val: stats.completed, icon: <CheckCircle2 size={18} /> },
+          { label: "In Progress", val: stats.inProgress, icon: <Clock size={18} /> },
+          { label: "Delayed", val: stats.delayed, icon: <AlertCircle size={18} /> },
+        ]}
+      />
 
       {/* Filters & Search */}
-      <div className="bg-white p-8 rounded-[2.5rem] shadow-2xl border border-gray-200 space-y-6">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200 space-y-4">
         {/* Status Filter */}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex gap-2 overflow-x-auto pb-1">
           {STATUS_OPTIONS.map((s) => (
             <button
               key={s}
-              onClick={() => setStatusFilter(s)}
-              className={`px-5 py-2 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all border ${
+              onClick={() => {
+                setStatusFilter(s);
+                if (s === "All") clearCurrentDashboardFilter();
+              }}
+              className={`shrink-0 px-4 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all border ${
                 statusFilter === s
-                  ? "bg-primary text-white border-primary shadow-lg shadow-primary/20"
-                  : "bg-gray-50 text-secondary border-gray-200 hover:bg-primary/5 hover:border-primary/20"
+                  ? "bg-primary text-white border-primary shadow-sm"
+                  : "bg-white text-secondary border-gray-200 hover:bg-primary/5 hover:border-primary/20"
               }`}
             >
               {s}
@@ -316,20 +304,20 @@ export default function AdminTasksPage() {
         </div>
 
         {/* Search Bar */}
-        <form onSubmit={handleSearch} className="flex gap-4">
+        <form onSubmit={handleSearch} className="flex w-full items-center gap-3">
           <div className="flex-1 relative">
-            <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-secondary/30" size={18} />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-secondary/50" size={18} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by employee, project, or task description..."
-              className="w-full bg-gray-50 border border-gray-200 p-4 pl-12 rounded-2xl text-sm font-bold text-primary outline-none focus:ring-4 focus:ring-primary/10 transition-all placeholder:text-secondary/20"
+              className="w-full h-11 bg-white border border-gray-200 px-4 pl-11 rounded-xl text-sm font-medium text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all placeholder:text-secondary/50"
             />
           </div>
           <button
             type="submit"
-            className="px-8 py-4 bg-primary text-white font-black rounded-2xl shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all text-xs uppercase tracking-widest"
+            className="h-11 shrink-0 px-6 bg-primary text-white font-semibold rounded-xl shadow-sm hover:bg-primary/90 active:scale-[0.98] transition-all text-xs uppercase tracking-wider"
           >
             Search
           </button>
@@ -343,7 +331,7 @@ export default function AdminTasksPage() {
       </div>
 
       {/* Tasks Table */}
-      <div className="bg-white p-8 rounded-[2.5rem] shadow-2xl border border-gray-200 space-y-6">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-primary/5 rounded-xl text-primary">
@@ -358,35 +346,45 @@ export default function AdminTasksPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
+        <div className="overflow-x-auto rounded-xl border border-gray-100">
+          <table className="w-full min-w-[980px] table-fixed text-left">
+            <colgroup>
+              <col style={{ width: "23%" }} />
+              <col style={{ width: "29%" }} />
+              <col style={{ width: "18%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "10%" }} />
+              {!readOnly && <col style={{ width: "10%" }} />}
+            </colgroup>
             <thead>
-              <tr className="bg-gray-50/60">
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest">
+              <tr className="border-b border-gray-200 bg-gray-50/80">
+                <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider align-middle">
                   Employee & Project
                 </th>
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest hidden md:table-cell">
+                <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider align-middle">
                   Description
                 </th>
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest hidden lg:table-cell">
+                <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider align-middle">
                   Timeline
                 </th>
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest hidden lg:table-cell">
+                <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider align-middle">
                   Assigned By
                 </th>
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest text-center">
+                <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider text-center align-middle">
                   Status
                 </th>
-                <th className="p-5 text-[10px] font-black text-secondary uppercase tracking-widest text-right">
-                  Actions
-                </th>
+                {!readOnly && (
+                  <th className="px-4 py-3 text-[10px] font-bold text-secondary uppercase tracking-wider text-right align-middle">
+                    Actions
+                  </th>
+                )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-gray-200">
               {loading ? (
                 [1, 2, 3, 4, 5].map((i) => (
                   <tr key={i} className="animate-pulse">
-                    <td colSpan="6" className="p-5">
+                    <td colSpan={readOnly ? 5 : 6} className="p-5">
                       <div className="h-12 bg-gray-100 rounded-2xl" />
                     </td>
                   </tr>
@@ -394,41 +392,41 @@ export default function AdminTasksPage() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan="6"
-                    className="p-20 text-center text-secondary/20 font-black italic text-lg uppercase tracking-widest"
+                  colSpan={readOnly ? 5 : 6}
+                    className="px-4 py-12 text-center text-secondary/60 font-semibold"
                   >
                     No tasks found
                   </td>
                 </tr>
               ) : (
                 filtered.map((task, i) => (
-                  <motion.tr
+                  <Motion.tr
                     key={task._id}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.03 }}
-                    className="group hover:bg-gray-50/40 transition-colors"
+                    className="group border-b border-gray-100 last:border-b-0 hover:bg-primary/[0.025] transition-colors align-top"
                   >
-                    <td className="p-5">
+                    <td className="px-4 py-4 align-middle">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-primary/5 flex items-center justify-center text-primary font-black shrink-0">
                           {task.assignedTo?.name?.charAt(0) || "?"}
                         </div>
-                        <div>
-                          <div className="text-sm font-black text-primary tracking-tight">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-primary tracking-tight">
                             {task.assignedTo?.name || "Unassigned"}
                           </div>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <Briefcase size={10} className="text-secondary/30" />
-                            <span className="text-[10px] font-bold text-secondary/50 uppercase">
+                          <div className="flex min-w-0 items-start gap-1.5 mt-0.5">
+                            <Briefcase size={10} className="text-secondary/30 shrink-0 mt-0.5" />
+                            <span className="min-w-0 text-xs font-medium text-secondary line-clamp-2 break-words leading-snug">
                               {task.project?.name || "No Project"}
                             </span>
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="p-5 hidden md:table-cell max-w-xs">
-                      <p className="text-xs font-medium text-primary/70 line-clamp-2 leading-relaxed">
+                    <td className="px-4 py-4 align-middle">
+                      <p className="text-xs font-medium text-primary/75 line-clamp-3 leading-relaxed break-words">
                         {task.description || "—"}
                       </p>
                       {task.referenceUrl && (
@@ -471,9 +469,9 @@ export default function AdminTasksPage() {
                         </div>
                       )}
                     </td>
-                    <td className="p-5 hidden lg:table-cell">
+                    <td className="px-4 py-4 align-middle">
                       <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-secondary/50 uppercase">
+                        <div className="flex items-center gap-2 text-xs font-medium text-secondary">
                           <Clock size={11} className="text-green-500" />
                           <span>
                             {task.assignedAt
@@ -481,7 +479,7 @@ export default function AdminTasksPage() {
                               : "N/A"}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-secondary/50 uppercase">
+                        <div className="flex items-center gap-2 text-xs font-medium text-secondary">
                           <AlertCircle size={11} className="text-red-400" />
                           <span>
                             {task.deadline
@@ -491,17 +489,17 @@ export default function AdminTasksPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="p-5 hidden lg:table-cell">
+                    <td className="px-4 py-4 align-middle">
                       <div className="flex items-center gap-2">
                         <User size={12} className="text-secondary/30" />
-                        <span className="text-[11px] font-bold text-primary/60">
+                        <span className="text-xs font-medium text-primary/70">
                           {task.assignedBy?.name || "System"}
                         </span>
                       </div>
                     </td>
-                    <td className="p-5 text-center">
+                    <td className="px-4 py-4 text-center align-middle">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${statusStyle(
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border ${statusStyle(
                           task.status
                         )}`}
                       >
@@ -509,25 +507,27 @@ export default function AdminTasksPage() {
                         {task.status || "Pending"}
                       </span>
                     </td>
-                    <td className="p-5 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => handleEditClick(task)}
-                          className="p-2 hover:bg-blue-50 text-blue-600 rounded-xl transition-all"
-                          title="Edit Task"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteTask(task._id)}
-                          className="p-2 hover:bg-red-50 text-red-600 rounded-xl transition-all"
-                          title="Delete Task"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </motion.tr>
+                    {!readOnly && (
+                      <td className="px-4 py-4 text-right align-middle">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            onClick={() => handleEditClick(task)}
+                            className="p-2 hover:bg-blue-50 text-blue-600 rounded-xl transition-all"
+                            title="Edit Task"
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTask(task._id)}
+                            className="p-2 hover:bg-red-50 text-red-600 rounded-xl transition-all"
+                            title="Delete Task"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </Motion.tr>
                 ))
               )}
             </tbody>
@@ -536,9 +536,9 @@ export default function AdminTasksPage() {
       </div>
 
       {/* Assign Task Modal */}
-      {showAssignModal && (
+      {!readOnly && showAssignModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <motion.div
+          <Motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
@@ -567,7 +567,7 @@ export default function AdminTasksPage() {
                 <label className="text-xs font-bold text-secondary uppercase tracking-widest">
                   Project (Optional)
                 </label>
-                <select
+                <AdminSelect
                   value={assignForm.projectId}
                   onChange={(e) => {
                     const projId = e.target.value;
@@ -581,7 +581,7 @@ export default function AdminTasksPage() {
                       {p.name}
                     </option>
                   ))}
-                </select>
+                </AdminSelect>
               </div>
 
               <div className="space-y-1.5">
@@ -605,7 +605,7 @@ export default function AdminTasksPage() {
                 </div>
                 
                 {editingTaskId ? (
-                  <select
+                  <AdminSelect
                     required
                     value={assignForm.assignedTo}
                     onChange={(e) => setAssignForm({ ...assignForm, assignedTo: e.target.value })}
@@ -617,7 +617,7 @@ export default function AdminTasksPage() {
                         {e.name} ({e.employeeId || "QT-B66A0F"})
                       </option>
                     ))}
-                  </select>
+                  </AdminSelect>
                 ) : (
                   <div className="bg-gray-50 border border-gray-200 rounded-2xl p-3 max-h-48 overflow-y-auto space-y-2">
                     {employees.length === 0 ? (
@@ -757,7 +757,7 @@ export default function AdminTasksPage() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </Motion.div>
         </div>
       )}
     </div>

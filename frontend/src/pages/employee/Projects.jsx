@@ -72,7 +72,6 @@ const Projects = () => {
           </div>
           <div>
             <h2 className="text-3xl font-black text-primary tracking-tight">My Projects</h2>
-            <p className="text-xs font-bold text-secondary/60 uppercase tracking-widest mt-1">Project Portfolio</p>
           </div>
         </div>
       </div>
